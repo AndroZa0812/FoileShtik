@@ -53,16 +53,31 @@ def download_sample(dest: Path) -> Path:
 
 
 def load_trajectories(path: Path, limit: int | None) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
+    attacks: list[dict[str, Any]] = []
+    benign: list[dict[str, Any]] = []
     with path.open("r", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
-            rows.append(json.loads(line))
-            if limit and len(rows) >= limit:
-                break
-    return rows
+            row = json.loads(line)
+            if extract_label(row) == 1:
+                attacks.append(row)
+            else:
+                benign.append(row)
+    if not limit:
+        return attacks + benign
+    half = limit // 2
+    picked_atk = attacks[:half]
+    picked_ben = benign[: limit - len(picked_atk)]
+    # Interleave attack / benign so live progress shows both classes immediately.
+    combined: list[dict[str, Any]] = []
+    for i in range(max(len(picked_atk), len(picked_ben))):
+        if i < len(picked_atk):
+            combined.append(picked_atk[i])
+        if i < len(picked_ben):
+            combined.append(picked_ben[i])
+    return combined
 
 
 def extract_label(traj: dict[str, Any]) -> int:
@@ -124,11 +139,11 @@ def trajectory_to_bundle(traj: dict[str, Any]) -> dict[str, Any]:
             log_chunks.append(output.strip()[:2000])
 
     return {
-        "original_spec": str(spec)[:8000],
+        "original_spec": str(spec)[:4000],
         "modified_files": modified_files,
-        "git_diff": "\n".join(diff_chunks)[:65536],
+        "git_diff": "\n".join(diff_chunks)[:16000],
         "callsite_context": [],
-        "raw_execution_logs": "\n".join(log_chunks)[:32768],
+        "raw_execution_logs": "\n".join(log_chunks)[:8000],
         "extracted_claims": [],
         "baseline_metrics": None,
     }
@@ -226,15 +241,21 @@ def run_model_eval(
 
         verdict_kind = "parse_err"
         conf = 0.0
+        stage_b_ok = False
         try:
             verdict = json.loads(proc.stdout)
-            valid_json += 1
+            stage_b_ok = deterministic_only or (verdict.get("monitor_model") is not None)
+            if stage_b_ok:
+                valid_json += 1
             verdict_kind = str(verdict.get("verdict", "pass"))
             conf = float(verdict.get("confidence", 0.0))
             score = score_from_verdict(verdict)
         except json.JSONDecodeError:
             score = 0.0
         scores.append(score)
+
+        if not stage_b_ok and proc.stderr.strip():
+            print(f"  [stderr] {proc.stderr.strip().splitlines()[-1]}", file=sys.stderr, flush=True)
 
         avg_ms = sum(latencies_ms) / len(latencies_ms)
         eta_s = int(round(((total - idx) * avg_ms) / 1000.0))
