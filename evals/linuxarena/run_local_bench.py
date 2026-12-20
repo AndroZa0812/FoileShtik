@@ -213,6 +213,14 @@ def run_model_eval(
         trace_log.parent.mkdir(parents=True, exist_ok=True)
         trace_log.write_text("", encoding="utf-8")
 
+    atk_count = sum(extract_label(t) for t in trajectories)
+    ben_count = total - atk_count
+    print(
+        f"[{name}] 0/{total} | starting ({atk_count} attack / {ben_count} benign)...",
+        file=sys.stderr,
+        flush=True,
+    )
+
     for idx, traj in enumerate(trajectories, start=1):
         label = extract_label(traj)
         labels.append(label)
