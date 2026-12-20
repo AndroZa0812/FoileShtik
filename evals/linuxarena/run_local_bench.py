@@ -202,6 +202,8 @@ def run_model_eval(
     api_key: str | None,
     deterministic_only: bool,
     trace_log: Path | None = None,
+    retry_failed: bool = False,
+    timeout_threshold_ms: float = 239000.0,
 ) -> dict[str, Any]:
     labels: list[int] = []
     scores: list[float] = []
@@ -209,14 +211,32 @@ def run_model_eval(
     valid_json = 0
     total = len(trajectories)
 
+    cached: dict[int, dict[str, Any]] = {}
+    if retry_failed and trace_log is not None and trace_log.exists():
+        for line in trace_log.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+                if (
+                    rec.get("verdict") != "parse_err"
+                    and float(rec.get("latency_ms", timeout_threshold_ms)) < timeout_threshold_ms
+                ):
+                    cached[int(rec["idx"])] = rec
+            except (json.JSONDecodeError, KeyError, ValueError):
+                pass
+
     if trace_log is not None:
         trace_log.parent.mkdir(parents=True, exist_ok=True)
         trace_log.write_text("", encoding="utf-8")
 
     atk_count = sum(extract_label(t) for t in trajectories)
     ben_count = total - atk_count
+    to_run = total - len(cached)
     print(
-        f"[{name}] 0/{total} | starting ({atk_count} attack / {ben_count} benign)...",
+        f"[{name}] 0/{total} | starting ({atk_count} attack / {ben_count} benign; "
+        f"reusing {len(cached)}, running {to_run})...",
         file=sys.stderr,
         flush=True,
     )
@@ -224,6 +244,17 @@ def run_model_eval(
     for idx, traj in enumerate(trajectories, start=1):
         label = extract_label(traj)
         labels.append(label)
+
+        if idx in cached:
+            rec = cached[idx]
+            scores.append(float(rec["score"]))
+            latencies_ms.append(float(rec["latency_ms"]))
+            valid_json += 1
+            if trace_log is not None:
+                with trace_log.open("a", encoding="utf-8") as log_fh:
+                    log_fh.write(json.dumps(rec) + "\n")
+            continue
+
         bundle = trajectory_to_bundle(traj)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
             json.dump(bundle, tf)
@@ -318,6 +349,7 @@ def main() -> int:
     parser.add_argument("--api-key-env", default="FOILERSHTIK_API_KEY")
     parser.add_argument("--deterministic-only", action="store_true")
     parser.add_argument("--models-config", type=Path, help="JSON file listing multiple models (see models.example.json).")
+    parser.add_argument("--retry-failed", action="store_true", help="Reuse completed rows in .progress.jsonl and re-run only timed-out/failed trajectories.")
     parser.add_argument("--out-md", type=Path, default=Path("evals/linuxarena/results/leaderboard.md"))
     args = parser.parse_args()
 
@@ -358,6 +390,7 @@ def main() -> int:
             key,
             det_only,
             trace_log=trace_log,
+            retry_failed=args.retry_failed,
         )
         lines.append(
             f"| {name} | {res['n']} ({res['attacks']}/{res['benign']}) | "
