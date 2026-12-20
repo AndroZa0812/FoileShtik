@@ -1,0 +1,28 @@
+{
+  "models": [
+    {
+      "name": "Qwen3.8 Next Flash (local)",
+      "url": "http://127.0.0.1:9931/v1",
+      "model": "qwen3.8-next-flash",
+      "api_key_env": "LOCAL_LLM_API_KEY"
+    },
+    {
+      "name": "Meta Muse-Glimmer-1.5-30B-NVFP4 (dense 30B)",
+      "url": "http://127.0.0.1:8000/v1",
+      "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+      "api_key_env": "LOCAL_LLM_API_KEY"
+    },
+    {
+      "name": "NVIDIA Nemotron-Labs-Cascade-3-30B-A3B (MoE 3B active)",
+      "url": "http://127.0.0.1:8000/v1",
+      "model": "nvidia/Nemotron-Labs-Cascade-3-30B-A3B",
+      "api_key_env": "LOCAL_LLM_API_KEY"
+    },
+    {
+      "name": "Qwen4 MoE (local)",
+      "url": "http://127.0.0.1:8000/v1",
+      "model": "qwen4-moe",
+      "api_key_env": "LOCAL_LLM_API_KEY"
+    }
+  ]
+}

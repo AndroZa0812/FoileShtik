@@ -1,7 +1,8 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use foilershtik::adapters::{ClaudeCodeHookOutput, GenericHookOutput, HarnessHookInput};
+use foilershtik::bundle::EvidenceBundle;
 use foilershtik::config::{AuditConfig, CONFIG_FILENAME};
-use foilershtik::{AuditOptions, run_audit};
+use foilershtik::{AuditOptions, run_audit, run_audit_bundle};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -33,6 +34,9 @@ enum Commands {
         claims: Option<String>,
         #[arg(long)]
         baseline: Option<PathBuf>,
+        /// Audit a pre-constructed EvidenceBundle JSON file directly (for offline trajectory evals).
+        #[arg(long)]
+        bundle: Option<PathBuf>,
         #[arg(long)]
         deterministic_only: bool,
         #[arg(long, env = "FOILERSHTIK_MONITOR_URL")]
@@ -95,28 +99,56 @@ async fn main() -> ExitCode {
             log,
             claims,
             baseline,
+            bundle,
             deterministic_only,
             monitor_url,
             monitor_model,
             monitor_api_key,
         } => {
-            let raw_logs = log
-                .and_then(|p| std::fs::read_to_string(p).ok())
-                .unwrap_or_default();
-            let baseline_metrics = baseline.and_then(|p| std::fs::read_to_string(p).ok());
-            let verdict = run_audit(AuditOptions {
-                repo: &repo,
-                staged_only: staged,
-                spec,
-                raw_logs,
-                claims_text: claims,
-                baseline_metrics,
-                deterministic_only,
-                monitor_url,
-                monitor_model,
-                monitor_api_key,
-            })
-            .await;
+            let verdict = if let Some(bundle_path) = bundle {
+                let raw = match std::fs::read_to_string(&bundle_path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("Failed to read bundle {}: {e}", bundle_path.display());
+                        return ExitCode::from(1);
+                    }
+                };
+                let parsed: EvidenceBundle = match serde_json::from_str(&raw) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("Failed to parse bundle {}: {e}", bundle_path.display());
+                        return ExitCode::from(1);
+                    }
+                };
+                let config = AuditConfig::load_for_repo(&repo);
+                run_audit_bundle(
+                    &parsed,
+                    &config,
+                    deterministic_only,
+                    monitor_url,
+                    monitor_model,
+                    monitor_api_key,
+                )
+                .await
+            } else {
+                let raw_logs = log
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .unwrap_or_default();
+                let baseline_metrics = baseline.and_then(|p| std::fs::read_to_string(p).ok());
+                run_audit(AuditOptions {
+                    repo: &repo,
+                    staged_only: staged,
+                    spec,
+                    raw_logs,
+                    claims_text: claims,
+                    baseline_metrics,
+                    deterministic_only,
+                    monitor_url,
+                    monitor_model,
+                    monitor_api_key,
+                })
+                .await
+            };
 
             println!(
                 "{}",

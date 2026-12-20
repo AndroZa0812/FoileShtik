@@ -38,18 +38,39 @@ pub async fn run_audit(opts: AuditOptions<'_>) -> AuditVerdict {
         max_log_bytes: config.max_log_bytes,
     });
 
-    let stage_a = run_deterministic_checks(&bundle, &config);
+    run_audit_bundle(
+        &bundle,
+        &config,
+        opts.deterministic_only,
+        opts.monitor_url,
+        opts.monitor_model,
+        opts.monitor_api_key,
+    )
+    .await
+}
 
-    let monitor_url = opts.monitor_url.or(config.monitor_url.clone());
-    let monitor_model = opts.monitor_model.or(config.monitor_model.clone());
-    let api_key = opts.monitor_api_key.or_else(|| {
+/// Audit a pre-constructed `EvidenceBundle` directly (used for offline trajectory
+/// benchmarks like LinuxArena / LaStraj where no live git checkout is required).
+pub async fn run_audit_bundle(
+    bundle: &EvidenceBundle,
+    config: &AuditConfig,
+    deterministic_only: bool,
+    monitor_url: Option<String>,
+    monitor_model: Option<String>,
+    monitor_api_key: Option<String>,
+) -> AuditVerdict {
+    let stage_a = run_deterministic_checks(bundle, config);
+
+    let monitor_url = monitor_url.or(config.monitor_url.clone());
+    let monitor_model = monitor_model.or(config.monitor_model.clone());
+    let api_key = monitor_api_key.or_else(|| {
         config
             .monitor_api_key_env
             .as_deref()
             .and_then(|env_name| std::env::var(env_name).ok())
     });
 
-    let stage_b = if opts.deterministic_only {
+    let stage_b = if deterministic_only {
         None
     } else if let (Some(url), Some(model)) = (monitor_url.as_deref(), monitor_model.as_deref()) {
         match run_blind_monitor(
@@ -57,7 +78,7 @@ pub async fn run_audit(opts: AuditOptions<'_>) -> AuditVerdict {
             model,
             api_key.as_deref(),
             config.monitor_timeout_secs,
-            &bundle,
+            bundle,
             &stage_a,
         )
         .await
