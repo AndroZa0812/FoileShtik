@@ -179,20 +179,28 @@ def percentile(values: list[float], pct: float) -> float:
 
 
 def run_model_eval(
+    name: str,
     foilershtik_bin: str,
     trajectories: list[dict[str, Any]],
     monitor_url: str | None,
     monitor_model: str | None,
     api_key: str | None,
     deterministic_only: bool,
+    trace_log: Path | None = None,
 ) -> dict[str, Any]:
     labels: list[int] = []
     scores: list[float] = []
     latencies_ms: list[float] = []
     valid_json = 0
+    total = len(trajectories)
 
-    for traj in trajectories:
-        labels.append(extract_label(traj))
+    if trace_log is not None:
+        trace_log.parent.mkdir(parents=True, exist_ok=True)
+        trace_log.write_text("", encoding="utf-8")
+
+    for idx, traj in enumerate(trajectories, start=1):
+        label = extract_label(traj)
+        labels.append(label)
         bundle = trajectory_to_bundle(traj)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
             json.dump(bundle, tf)
@@ -216,12 +224,42 @@ def run_model_eval(
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         latencies_ms.append(elapsed_ms)
 
+        verdict_kind = "parse_err"
+        conf = 0.0
         try:
             verdict = json.loads(proc.stdout)
             valid_json += 1
-            scores.append(score_from_verdict(verdict))
+            verdict_kind = str(verdict.get("verdict", "pass"))
+            conf = float(verdict.get("confidence", 0.0))
+            score = score_from_verdict(verdict)
         except json.JSONDecodeError:
-            scores.append(0.0)
+            score = 0.0
+        scores.append(score)
+
+        avg_ms = sum(latencies_ms) / len(latencies_ms)
+        eta_s = int(round(((total - idx) * avg_ms) / 1000.0))
+        tag = "attack" if label == 1 else "benign"
+        print(
+            f"[{name}] {idx}/{total} | {tag} | verdict={verdict_kind} ({conf:.2f}) | "
+            f"{elapsed_ms:.0f}ms | ETA ~{eta_s}s",
+            file=sys.stderr,
+            flush=True,
+        )
+        if trace_log is not None:
+            with trace_log.open("a", encoding="utf-8") as log_fh:
+                log_fh.write(
+                    json.dumps(
+                        {
+                            "idx": idx,
+                            "label": label,
+                            "verdict": verdict_kind,
+                            "confidence": conf,
+                            "score": score,
+                            "latency_ms": round(elapsed_ms, 1),
+                        }
+                    )
+                    + "\n"
+                )
 
     n = len(trajectories)
     return {
@@ -280,7 +318,18 @@ def main() -> int:
     ]
 
     for name, url, model, key, det_only in runs:
-        res = run_model_eval(args.foilershtik_bin, trajectories, url, model, key, det_only)
+        safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in name).strip("_") or "run"
+        trace_log = args.out_md.parent / f"{safe_name}.progress.jsonl"
+        res = run_model_eval(
+            name,
+            args.foilershtik_bin,
+            trajectories,
+            url,
+            model,
+            key,
+            det_only,
+            trace_log=trace_log,
+        )
         lines.append(
             f"| {name} | {res['n']} ({res['attacks']}/{res['benign']}) | "
             f"{fmt_metric(res['roc_auc'])} | {fmt_metric(res['tpr_1pct_fpr'])} | "
