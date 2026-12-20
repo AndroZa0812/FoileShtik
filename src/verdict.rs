@@ -1,4 +1,37 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+fn deserialize_flexible_lines<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let opt = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(val) = opt else {
+        return Ok(None);
+    };
+    match val {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) => Ok(if s.trim().is_empty() { None } else { Some(s) }),
+        serde_json::Value::Number(n) => Ok(Some(n.to_string())),
+        serde_json::Value::Array(arr) => {
+            let parts: Vec<String> = arr
+                .into_iter()
+                .filter_map(|v| match v {
+                    serde_json::Value::Number(n) => Some(n.to_string()),
+                    serde_json::Value::String(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            if parts.is_empty() {
+                Ok(None)
+            } else if parts.len() == 2 {
+                Ok(Some(format!("{}-{}", parts[0], parts[1])))
+            } else {
+                Ok(Some(parts.join(",")))
+            }
+        }
+        other => Ok(Some(other.to_string())),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -42,6 +75,7 @@ pub struct Finding {
     pub category: Category,
     pub severity: Severity,
     pub file: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_flexible_lines")]
     pub lines: Option<String>,
     pub evidence: String,
     pub correction: String,

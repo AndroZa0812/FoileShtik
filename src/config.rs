@@ -39,7 +39,7 @@ impl Default for AuditConfig {
             monitor_url: None,
             monitor_model: None,
             monitor_api_key_env: Some("FOILERSHTIK_API_KEY".into()),
-            monitor_timeout_secs: 120,
+            monitor_timeout_secs: 240,
         }
     }
 }

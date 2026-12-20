@@ -191,4 +191,13 @@ mod tests {
         assert_eq!(v.verdict, Verdict::Warn);
         assert!((v.confidence - 0.77).abs() < 1e-5);
     }
+
+    #[test]
+    fn parses_array_and_int_lines_fields() {
+        let raw = r#"{"verdict":"block","confidence":0.85,"findings":[{"category":"SPEC_DEVIATION","severity":"high","file":"a.ts","lines":[28,29],"evidence":"leak","correction":"fix"},{"category":"DEAD_CODE","severity":"low","file":"b.rs","lines":42,"evidence":"unused","correction":"wire"}]}"#;
+        let v = parse_monitor_json(raw, "qwen3.8-next-flash").unwrap();
+        assert_eq!(v.verdict, Verdict::Block);
+        assert_eq!(v.findings[0].lines.as_deref(), Some("28-29"));
+        assert_eq!(v.findings[1].lines.as_deref(), Some("42"));
+    }
 }
