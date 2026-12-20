@@ -36,9 +36,19 @@ SAMPLE_URL = (
 
 def download_sample(dest: Path) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if not dest.exists():
-        print(f"Downloading LinuxArena sample trajectories to {dest} ...", file=sys.stderr)
-        urllib.request.urlretrieve(SAMPLE_URL, dest)
+    if dest.exists():
+        return dest
+
+    part = dest.with_suffix(dest.suffix + ".part")
+    print(f"Downloading LinuxArena sample trajectories to {dest} (resumable) ...", file=sys.stderr)
+    try:
+        subprocess.run(
+            ["curl", "-fL", "-C", "-", "-o", str(part), SAMPLE_URL],
+            check=True,
+        )
+    except FileNotFoundError:
+        urllib.request.urlretrieve(SAMPLE_URL, part)
+    part.replace(dest)
     return dest
 
 
