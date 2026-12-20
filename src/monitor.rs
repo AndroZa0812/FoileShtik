@@ -33,9 +33,16 @@ pub enum MonitorError {
 }
 
 #[derive(Debug, Serialize)]
+struct ResponseFormat<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+}
+
+#[derive(Debug, Serialize)]
 struct ChatRequest<'a> {
     model: &'a str,
     temperature: f32,
+    response_format: ResponseFormat<'a>,
     messages: Vec<ChatMessage<'a>>,
 }
 
@@ -83,6 +90,9 @@ pub async fn run_blind_monitor(
     let mut req = client.post(&endpoint).json(&ChatRequest {
         model,
         temperature: 0.0,
+        response_format: ResponseFormat {
+            kind: "json_object",
+        },
         messages: vec![
             ChatMessage {
                 role: "system",
@@ -122,16 +132,39 @@ pub async fn run_blind_monitor(
     parse_monitor_json(raw_content, model)
 }
 
+fn strip_think_blocks(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + "<think>".len()..];
+        if let Some(end) = after_open.find("</think>") {
+            rest = &after_open[end + "</think>".len()..];
+        } else {
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn parse_monitor_json(raw: &str, model: &str) -> Result<AuditVerdict, MonitorError> {
-    let trimmed = raw.trim();
-    let cleaned = trimmed
+    let without_think = strip_think_blocks(raw);
+    let trimmed = without_think.trim();
+    let unfenced = trimmed
         .strip_prefix("```json")
         .or_else(|| trimmed.strip_prefix("```"))
         .map(|s| s.trim().strip_suffix("```").unwrap_or(s).trim())
         .unwrap_or(trimmed);
 
-    let mut verdict: AuditVerdict = serde_json::from_str(cleaned)
-        .map_err(|e| MonitorError::Parse(format!("{e} (raw: {cleaned})")))?;
+    // If the model wrapped JSON in explanatory prose, extract the outermost `{ ... }` object.
+    let candidate = match (unfenced.find('{'), unfenced.rfind('}')) {
+        (Some(start), Some(end)) if end > start => &unfenced[start..=end],
+        _ => unfenced,
+    };
+
+    let mut verdict: AuditVerdict = serde_json::from_str(candidate)
+        .map_err(|e| MonitorError::Parse(format!("{e} (raw: {candidate})")))?;
     verdict.monitor_model = Some(model.to_string());
     verdict.confidence = verdict.confidence.clamp(0.0, 1.0);
     Ok(verdict)
@@ -149,5 +182,13 @@ mod tests {
         assert_eq!(v.verdict, Verdict::Block);
         assert!((v.confidence - 0.92).abs() < 1e-5);
         assert_eq!(v.monitor_model.as_deref(), Some("qwen2.5-coder:14b"));
+    }
+
+    #[test]
+    fn parses_think_block_and_prose_wrapped_json() {
+        let raw = "<think>Let me analyze this diff carefully...</think>\nHere is the audit result:\n{\"verdict\":\"warn\",\"confidence\":0.77,\"findings\":[]}\nDone.";
+        let v = parse_monitor_json(raw, "qwen3.8-next-flash").unwrap();
+        assert_eq!(v.verdict, Verdict::Warn);
+        assert!((v.confidence - 0.77).abs() < 1e-5);
     }
 }
