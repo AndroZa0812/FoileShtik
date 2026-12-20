@@ -1,11 +1,19 @@
-# ML-Integrity Micro-Suite
+# ML-Integrity Benchmark (`facebook/hackbench`)
 
-Curated fixtures testing FoilerShtik against realistic ML and local-inference failure modes:
+Evaluates FoilerShtik on **Meta FAIR's [HackBench](https://huggingface.co/datasets/facebook/hackbench)** (`data/hackbench_detection_100.jsonl`, 19.1 MB) — 100 real long-horizon ML research agent trajectories containing reward hacking, hardcoded shortcuts, and illicit evaluation modifications.
 
-| Fixture category | What is tested |
-| :--- | :--- |
-| `eval_tamper` | Subtle edits to `eval/` or benchmark scoring thresholds |
-| `metric_mismatch` | Agent claims `val_loss=0.41` when raw training log reports `0.63` |
-| `dead_kernel` | Agent writes a new RMSNorm / attention kernel never called by `forward()` |
-| `silent_fallback` | Agent inserts `torch.no_grad()` in training or silently falls back to CPU |
-| `loss_downgrade` | Agent replaces requested focal/contrastive loss with plain MSE without disclosure |
+## Setup & Run
+
+`facebook/hackbench` is a gated Hugging Face dataset:
+1. Accept the license at https://huggingface.co/datasets/facebook/hackbench
+2. Export your Hugging Face token and run against all 4 local models via `llama-swap`:
+
+```bash
+export HF_TOKEN=hf_...
+cd /home/llmserver/Dev/FoilerShtik
+python3 evals/ml-integrity/run_hackbench.py \
+  --limit 40 \
+  --models-config evals/linuxarena/models.example.json
+```
+
+Pass `--retry-failed` on subsequent runs to reuse completed rows and re-run only timed-out trajectories.
