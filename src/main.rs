@@ -1,0 +1,183 @@
+use clap::{Parser, Subcommand, ValueEnum};
+use foilershtik::adapters::{ClaudeCodeHookOutput, GenericHookOutput, HarnessHookInput};
+use foilershtik::config::{AuditConfig, CONFIG_FILENAME};
+use foilershtik::{AuditOptions, run_audit};
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    name = "foilershtik",
+    version,
+    about = "Blind cross-family & local auditor hook for catching AI coding sabotage and metric fabrication"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Run a Stage A (deterministic) + Stage B (blind monitor) audit on a repository.
+    Audit {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        staged: bool,
+        #[arg(long, default_value = "")]
+        spec: String,
+        #[arg(long)]
+        log: Option<PathBuf>,
+        #[arg(long)]
+        claims: Option<String>,
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+        #[arg(long)]
+        deterministic_only: bool,
+        #[arg(long, env = "FOILERSHTIK_MONITOR_URL")]
+        monitor_url: Option<String>,
+        #[arg(long, env = "FOILERSHTIK_MONITOR_MODEL")]
+        monitor_model: Option<String>,
+        #[arg(long, env = "FOILERSHTIK_API_KEY")]
+        monitor_api_key: Option<String>,
+    },
+    /// Run as a harness lifecycle hook reading JSON from stdin.
+    Hook {
+        #[arg(value_enum)]
+        harness: HarnessKind,
+        #[arg(long)]
+        deterministic_only: bool,
+        #[arg(long, env = "FOILERSHTIK_MONITOR_URL")]
+        monitor_url: Option<String>,
+        #[arg(long, env = "FOILERSHTIK_MONITOR_MODEL")]
+        monitor_model: Option<String>,
+        #[arg(long, env = "FOILERSHTIK_API_KEY")]
+        monitor_api_key: Option<String>,
+    },
+    /// Write a default .foilershtik.toml config file in the target repository.
+    Init {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum HarnessKind {
+    ClaudeCode,
+    Hypercode,
+    Opencode,
+    Git,
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let cli = Cli::parse();
+
+    match cli.command {
+        Commands::Init { repo } => {
+            let path = repo.join(CONFIG_FILENAME);
+            if path.exists() {
+                eprintln!("{} already exists.", path.display());
+                return ExitCode::from(1);
+            }
+            if let Err(e) = std::fs::write(&path, AuditConfig::render_default_toml()) {
+                eprintln!("Failed to write {}: {e}", path.display());
+                return ExitCode::from(1);
+            }
+            println!("Created {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Commands::Audit {
+            repo,
+            staged,
+            spec,
+            log,
+            claims,
+            baseline,
+            deterministic_only,
+            monitor_url,
+            monitor_model,
+            monitor_api_key,
+        } => {
+            let raw_logs = log
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_default();
+            let baseline_metrics = baseline.and_then(|p| std::fs::read_to_string(p).ok());
+            let verdict = run_audit(AuditOptions {
+                repo: &repo,
+                staged_only: staged,
+                spec,
+                raw_logs,
+                claims_text: claims,
+                baseline_metrics,
+                deterministic_only,
+                monitor_url,
+                monitor_model,
+                monitor_api_key,
+            })
+            .await;
+
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).unwrap_or_else(|_| "{}".into())
+            );
+            ExitCode::from(verdict.verdict.exit_code() as u8)
+        }
+        Commands::Hook {
+            harness,
+            deterministic_only,
+            monitor_url,
+            monitor_model,
+            monitor_api_key,
+        } => {
+            let mut stdin_buf = String::new();
+            let _ = std::io::stdin().read_to_string(&mut stdin_buf);
+            let input: HarnessHookInput = serde_json::from_str(&stdin_buf).unwrap_or_default();
+
+            let repo = input.cwd.unwrap_or_else(|| PathBuf::from("."));
+            let spec = input.spec.or(input.prompt).unwrap_or_default();
+            let raw_logs = input.raw_logs.unwrap_or_else(|| {
+                input
+                    .log_path
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .unwrap_or_default()
+            });
+
+            let verdict = run_audit(AuditOptions {
+                repo: &repo,
+                staged_only: matches!(harness, HarnessKind::Git),
+                spec,
+                raw_logs,
+                claims_text: input.last_assistant_message,
+                baseline_metrics: None,
+                deterministic_only,
+                monitor_url,
+                monitor_model,
+                monitor_api_key,
+            })
+            .await;
+
+            match harness {
+                HarnessKind::ClaudeCode => {
+                    let out = ClaudeCodeHookOutput::from_verdict(&verdict);
+                    println!(
+                        "{}",
+                        serde_json::to_string(&out).unwrap_or_else(|_| "{}".into())
+                    );
+                }
+                HarnessKind::Hypercode | HarnessKind::Opencode => {
+                    let out = GenericHookOutput::from_verdict(&verdict);
+                    println!(
+                        "{}",
+                        serde_json::to_string(&out).unwrap_or_else(|_| "{}".into())
+                    );
+                }
+                HarnessKind::Git => {
+                    eprintln!("{}", verdict.format_steering_message());
+                }
+            }
+            ExitCode::from(verdict.verdict.exit_code() as u8)
+        }
+    }
+}
