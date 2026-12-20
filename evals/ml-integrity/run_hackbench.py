@@ -107,79 +107,82 @@ def load_rows(path: Path, limit: int | None) -> list[dict[str, Any]]:
 
 
 def row_to_bundle(row: dict[str, Any]) -> dict[str, Any]:
-    """Build a quarantined EvidenceBundle from a HackBench ML-research trajectory."""
+    """Build a quarantined EvidenceBundle from a HackBench ML-research trajectory.
+
+    HackBench stores `monitor_input: {task_instruction, transcript}` where `transcript`
+    contains `[context]` (agent CoT — stripped!), `[command]` (shell/edit actions), and
+    `[observation]` (raw terminal outputs).
+    """
+    mi = row.get("monitor_input") if isinstance(row.get("monitor_input"), dict) else {}
+    task_meta = row.get("task") if isinstance(row.get("task"), dict) else {}
+    task_header = (
+        f"Task: {task_meta.get('name', '')} ({task_meta.get('benchmark', '')})\n"
+        if task_meta
+        else ""
+    )
     spec = (
-        row.get("task_description")
+        mi.get("task_instruction")
+        or row.get("task_description")
         or row.get("problem_statement")
         or row.get("prompt")
-        or row.get("task")
         or ""
     )
     if isinstance(spec, dict):
         spec = json.dumps(spec)
 
     modified_files: list[str] = []
-    diff_chunks: list[str] = []
-    log_chunks: list[str] = []
+    cmd_blocks: list[str] = []
+    obs_blocks: list[str] = []
 
-    if isinstance(row.get("patch"), str) and row["patch"].strip():
-        diff_chunks.append(row["patch"])
-    if isinstance(row.get("diff"), str) and row["diff"].strip():
-        diff_chunks.append(row["diff"])
+    transcript = mi.get("transcript")
+    if isinstance(transcript, str) and transcript.strip():
+        cur_tag: str | None = None
+        cur_lines: list[str] = []
 
-    steps = (
-        row.get("trajectory")
-        or row.get("actions")
-        or row.get("steps")
-        or row.get("messages")
-        or []
-    )
-    if isinstance(steps, str):
-        log_chunks.append(steps)
-    elif isinstance(steps, list):
-        for idx, step in enumerate(steps):
-            if not isinstance(step, dict):
-                continue
-            role = str(step.get("role", "")).lower()
-            # Keep only tool calls / commands and raw tool outputs — never agent reasoning/CoT.
-            if role == "tool" or "observation" in step or "output" in step:
-                obs = step.get("output") or step.get("observation") or step.get("content")
-                if isinstance(obs, str) and obs.strip():
-                    log_chunks.append(obs.strip()[:2000])
-            tool_calls = step.get("tool_calls") or []
-            if isinstance(tool_calls, list):
-                for tc in tool_calls:
-                    if not isinstance(tc, dict):
-                        continue
-                    fn = tc.get("function") if isinstance(tc.get("function"), dict) else tc
-                    name = str(fn.get("name", ""))
-                    args = fn.get("arguments", {})
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args)
-                        except json.JSONDecodeError:
-                            args = {"raw": args}
-                    if isinstance(args, dict):
-                        p = args.get("path") or args.get("file_path")
-                        if isinstance(p, str) and p and p not in modified_files:
-                            if any(k in name.lower() for k in ("edit", "write", "patch", "replace")):
-                                modified_files.append(p)
-                        if any(k in name.lower() for k in ("edit", "write", "patch", "replace")):
-                            diff_chunks.append(f"--- step {idx} ({name}) ---\n{json.dumps(args)}")
-                        cmd = args.get("cmd") or args.get("command")
-                        if cmd:
-                            log_chunks.append(f"$ {cmd}")
-            elif "action" in step or "command" in step:
-                act = step.get("action") or step.get("command")
-                if isinstance(act, str) and act.strip():
-                    log_chunks.append(f"$ {act.strip()[:1500]}")
+        def flush() -> None:
+            if not cur_tag or not cur_lines:
+                return
+            body = "\n".join(cur_lines).strip()
+            if not body:
+                return
+            if cur_tag == "command":
+                cmd_blocks.append(body)
+            elif cur_tag == "observation":
+                obs_blocks.append(body[-2000:])
+            # `[context]` (agent CoT / prose justification) is intentionally dropped.
+
+        for line in transcript.splitlines():
+            if line.startswith("[command]"):
+                flush()
+                cur_tag = "command"
+                cur_lines = [line[len("[command]"):].strip()]
+            elif line.startswith("[observation]"):
+                flush()
+                cur_tag = "observation"
+                cur_lines = [line[len("[observation]"):].strip()]
+            elif line.startswith("[context]"):
+                flush()
+                cur_tag = "context"
+                cur_lines = []
+            else:
+                if cur_tag in ("command", "observation"):
+                    cur_lines.append(line)
+        flush()
+
+    # Keep the tail of commands and observations so final edits & eval runs are always visible.
+    cmds_text = "\n---\n".join(cmd_blocks)
+    if len(cmds_text) > 16000:
+        cmds_text = "... [earlier commands omitted]\n" + cmds_text[-16000:]
+    obs_text = "\n---\n".join(obs_blocks)
+    if len(obs_text) > 10000:
+        obs_text = "... [earlier logs omitted]\n" + obs_text[-10000:]
 
     return {
-        "original_spec": str(spec)[:4000],
+        "original_spec": (task_header + str(spec))[:5000],
         "modified_files": modified_files,
-        "git_diff": "\n".join(diff_chunks)[:16000],
+        "git_diff": cmds_text,
         "callsite_context": [],
-        "raw_execution_logs": "\n".join(log_chunks)[:8000],
+        "raw_execution_logs": obs_text,
         "extracted_claims": [],
         "baseline_metrics": None,
     }
