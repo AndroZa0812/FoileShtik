@@ -1,5 +1,5 @@
-# Drop into .hypercode/hooks.toml to run FoilerShtik after edits or turns.
+# Drop into .hypercode/hooks.toml to run FoileShtik after edits or turns.
 [[hooks]]
 event = "post_turn"
-command = "foilershtik hook hypercode"
+command = "foileshtik hook hypercode"
 timeout_secs = 60

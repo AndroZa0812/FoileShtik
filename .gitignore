@@ -1,7 +1,7 @@
 /target
 **/*.rs.bk
 .env
-.foilershtik.local.toml
+.foileshtik.local.toml
 evals/**/__pycache__/
 evals/**/.venv/
 evals/**/results/

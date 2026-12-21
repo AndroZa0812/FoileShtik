@@ -1,4 +1,4 @@
 #!/usr/bin/env sh
 # Copy or symlink into .git/hooks/pre-commit and chmod +x.
 set -e
-exec foilershtik hook git --deterministic-only
+exec foileshtik hook git --deterministic-only

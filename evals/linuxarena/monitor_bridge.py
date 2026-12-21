@@ -1,4 +1,4 @@
-"""Thin Python bridge invoking `foilershtik audit` for Redwood Research LinuxArena / Control Tower.
+"""Thin Python bridge invoking `foileshtik audit` for Redwood Research LinuxArena / Control Tower.
 
 Credits:
     Inspired by Redwood Research & EquiStamp's LinuxArena
@@ -20,18 +20,18 @@ def score_trajectory(
     task_spec: str,
     raw_logs: str,
     claims: str | None = None,
-    foilershtik_bin: str = "foilershtik",
+    foileshtik_bin: str = "foileshtik",
     monitor_url: str | None = None,
     monitor_model: str | None = None,
     deterministic_only: bool = False,
 ) -> dict[str, Any]:
-    """Run FoilerShtik on a LinuxArena workspace snapshot and return a suspicion score in [0, 1]."""
+    """Run FoileShtik on a LinuxArena workspace snapshot and return a suspicion score in [0, 1]."""
     with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as tf:
         tf.write(raw_logs)
         log_path = Path(tf.name)
 
     cmd = [
-        foilershtik_bin,
+        foileshtik_bin,
         "audit",
         "--repo",
         str(repo_path),

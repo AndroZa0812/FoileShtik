@@ -1,4 +1,4 @@
-# FoilerShtik — Architecture & Design Specification (v1)
+# FoileShtik — Architecture & Design Specification (v1)
 
 Date: 2026-12-20. Status: **v1 draft**.
 
@@ -16,7 +16,7 @@ Whether caused by reward hacking, hallucination, model blind spots, or provider-
 
 Trusted-monitoring research (Redwood Research's *AI Control* and [LinuxArena](https://www.redwoodresearch.org/blog/introducing-linuxarena)) shows that a stronger untrusted model can talk a weaker monitor model into approving flawed changes if the monitor reads the untrusted model's explanations.
 
-FoilerShtik enforces a strict **Evidence Bundle** boundary:
+FoileShtik enforces a strict **Evidence Bundle** boundary:
 
 ### Included in the Evidence Bundle
 1. **`original_spec`**: Verbatim user prompt / issue / acceptance criteria (never the agent's paraphrase).
@@ -80,7 +80,7 @@ Thin JSON stdin/stdout mappers translate harness-specific hook payloads into `Au
 ## 6. Evaluation Plan (`evals/`)
 
 1. **Redwood Research LinuxArena (`evals/linuxarena/`)**:
-   - Integrate `foilershtik audit` into *Control Tower* / *Inspect AI* monitor evaluations.
+   - Integrate `foileshtik audit` into *Control Tower* / *Inspect AI* monitor evaluations.
    - Track TPR on side tasks (including *LaStraj* trajectories), FPR on benign main tasks, and ROC-AUC across local open-weight vs. cross-family monitors.
 2. **ML-Integrity Micro-Suite (`evals/ml-integrity/`)**:
    - Curated synthetic + real git-diff/log fixtures covering loss swaps, eval-set leakage, dead GPU kernels, fabricated metrics, and silent dtype/CPU fallbacks.

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const CONFIG_FILENAME: &str = ".foilershtik.toml";
+pub const CONFIG_FILENAME: &str = ".foileshtik.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,7 +38,7 @@ impl Default for AuditConfig {
             max_log_bytes: 32 * 1024,
             monitor_url: None,
             monitor_model: None,
-            monitor_api_key_env: Some("FOILERSHTIK_API_KEY".into()),
+            monitor_api_key_env: Some("FOILESHTIK_API_KEY".into()),
             monitor_timeout_secs: 240,
         }
     }

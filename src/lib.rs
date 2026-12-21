@@ -85,7 +85,7 @@ pub async fn run_audit_bundle(
         {
             Ok(v) => Some(v),
             Err(err) => {
-                eprintln!("foilershtik: Stage B monitor unavailable ({err}); using Stage A only.");
+                eprintln!("foileshtik: Stage B monitor unavailable ({err}); using Stage A only.");
                 None
             }
         }

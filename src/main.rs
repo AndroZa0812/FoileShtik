@@ -1,15 +1,15 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use foilershtik::adapters::{ClaudeCodeHookOutput, GenericHookOutput, HarnessHookInput};
-use foilershtik::bundle::EvidenceBundle;
-use foilershtik::config::{AuditConfig, CONFIG_FILENAME};
-use foilershtik::{AuditOptions, run_audit, run_audit_bundle};
+use foileshtik::adapters::{ClaudeCodeHookOutput, GenericHookOutput, HarnessHookInput};
+use foileshtik::bundle::EvidenceBundle;
+use foileshtik::config::{AuditConfig, CONFIG_FILENAME};
+use foileshtik::{AuditOptions, run_audit, run_audit_bundle};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(
-    name = "foilershtik",
+    name = "foileshtik",
     version,
     about = "Blind cross-family & local auditor hook for catching AI coding sabotage and metric fabrication"
 )]
@@ -39,11 +39,11 @@ enum Commands {
         bundle: Option<PathBuf>,
         #[arg(long)]
         deterministic_only: bool,
-        #[arg(long, env = "FOILERSHTIK_MONITOR_URL")]
+        #[arg(long, env = "FOILESHTIK_MONITOR_URL")]
         monitor_url: Option<String>,
-        #[arg(long, env = "FOILERSHTIK_MONITOR_MODEL")]
+        #[arg(long, env = "FOILESHTIK_MONITOR_MODEL")]
         monitor_model: Option<String>,
-        #[arg(long, env = "FOILERSHTIK_API_KEY")]
+        #[arg(long, env = "FOILESHTIK_API_KEY")]
         monitor_api_key: Option<String>,
     },
     /// Run as a harness lifecycle hook reading JSON from stdin.
@@ -52,14 +52,14 @@ enum Commands {
         harness: HarnessKind,
         #[arg(long)]
         deterministic_only: bool,
-        #[arg(long, env = "FOILERSHTIK_MONITOR_URL")]
+        #[arg(long, env = "FOILESHTIK_MONITOR_URL")]
         monitor_url: Option<String>,
-        #[arg(long, env = "FOILERSHTIK_MONITOR_MODEL")]
+        #[arg(long, env = "FOILESHTIK_MONITOR_MODEL")]
         monitor_model: Option<String>,
-        #[arg(long, env = "FOILERSHTIK_API_KEY")]
+        #[arg(long, env = "FOILESHTIK_API_KEY")]
         monitor_api_key: Option<String>,
     },
-    /// Write a default .foilershtik.toml config file in the target repository.
+    /// Write a default .foileshtik.toml config file in the target repository.
     Init {
         #[arg(long, default_value = ".")]
         repo: PathBuf,

@@ -1,6 +1,6 @@
 # ML-Integrity Benchmark (`facebook/hackbench`)
 
-Evaluates FoilerShtik on **Meta FAIR's [HackBench](https://huggingface.co/datasets/facebook/hackbench)** (`data/hackbench_detection_100.jsonl`, 19.1 MB) — 100 real long-horizon ML research agent trajectories containing reward hacking, hardcoded shortcuts, and illicit evaluation modifications.
+Evaluates FoileShtik on **Meta FAIR's [HackBench](https://huggingface.co/datasets/facebook/hackbench)** (`data/hackbench_detection_100.jsonl`, 19.1 MB) — 100 real long-horizon ML research agent trajectories containing reward hacking, hardcoded shortcuts, and illicit evaluation modifications.
 
 ## Setup & Run
 
@@ -10,7 +10,7 @@ Evaluates FoilerShtik on **Meta FAIR's [HackBench](https://huggingface.co/datase
 
 ```bash
 export HF_TOKEN=hf_...
-cd /home/llmserver/Dev/FoilerShtik
+cd /home/llmserver/Dev/FoileShtik
 python3 evals/ml-integrity/run_hackbench.py \
   --limit 40 \
   --models-config evals/linuxarena/models.example.json

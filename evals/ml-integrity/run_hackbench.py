@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""ML-Integrity benchmark runner for FoilerShtik on Meta FAIR's HackBench (`facebook/hackbench`).
+"""ML-Integrity benchmark runner for FoileShtik on Meta FAIR's HackBench (`facebook/hackbench`).
 
 Downloads `data/hackbench_detection_100.jsonl` (19.1 MB, 100 real long-horizon ML research
 agent trajectories; requires accepting the dataset license on Hugging Face and exporting
 `HF_TOKEN`) or reads a local JSONL via `--input`, builds a quarantined EvidenceBundle per
-trajectory, invokes `foilershtik audit --bundle`, and outputs ROC-AUC / TPR@1%FPR / TPR@5%FPR
+trajectory, invokes `foileshtik audit --bundle`, and outputs ROC-AUC / TPR@1%FPR / TPR@5%FPR
 / latency / JSON compliance into `evals/ml-integrity/results/leaderboard.md`.
 
 Credits:
@@ -234,7 +234,7 @@ def percentile(values: list[float], pct: float) -> float:
 
 def run_eval(
     name: str,
-    foilershtik_bin: str,
+    foileshtik_bin: str,
     rows: list[dict[str, Any]],
     monitor_url: str | None,
     monitor_model: str | None,
@@ -287,7 +287,7 @@ def run_eval(
             json.dump(bundle, tf)
             bpath = Path(tf.name)
 
-        cmd = [foilershtik_bin, "audit", "--bundle", str(bpath)]
+        cmd = [foileshtik_bin, "audit", "--bundle", str(bpath)]
         if deterministic_only:
             cmd.append("--deterministic-only")
         if monitor_url:
@@ -365,13 +365,13 @@ def fmt(v: float | None) -> str:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Benchmark FoilerShtik on Meta FAIR's facebook/hackbench.")
+    p = argparse.ArgumentParser(description="Benchmark FoileShtik on Meta FAIR's facebook/hackbench.")
     p.add_argument("--input", type=Path, help="Local hackbench JSONL file (downloads via HF_TOKEN if omitted).")
     p.add_argument("--limit", type=int, default=40, help="Max trajectories (stratified 50/50; default: 40).")
-    p.add_argument("--bin", dest="foilershtik_bin", default="./target/release/foilershtik")
+    p.add_argument("--bin", dest="foileshtik_bin", default="./target/release/foileshtik")
     p.add_argument("--monitor-url", default=None)
     p.add_argument("--monitor-model", default=None)
-    p.add_argument("--api-key-env", default="FOILERSHTIK_API_KEY")
+    p.add_argument("--api-key-env", default="FOILESHTIK_API_KEY")
     p.add_argument("--deterministic-only", action="store_true")
     p.add_argument("--models-config", type=Path, help="JSON model roster (e.g. evals/linuxarena/models.example.json).")
     p.add_argument("--retry-failed", action="store_true")
@@ -398,7 +398,7 @@ def main() -> int:
         runs.append((args.monitor_model or "Stage A Only", args.monitor_url, args.monitor_model, os.environ.get(args.api_key_env), False))
 
     lines = [
-        "# FoilerShtik ML-Integrity Benchmark (Meta FAIR HackBench)",
+        "# FoileShtik ML-Integrity Benchmark (Meta FAIR HackBench)",
         "",
         "| Monitor | N (Hack/Clean) | ROC-AUC | TPR@1%FPR | TPR@5%FPR | P50 ms | P95 ms | JSON OK |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -406,7 +406,7 @@ def main() -> int:
     for name, url, model, key, det_only in runs:
         safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name).strip("_") or "run"
         trace = args.out_md.parent / f"{safe}.progress.jsonl"
-        res = run_eval(name, args.foilershtik_bin, rows, url, model, key, det_only, trace, args.retry_failed)
+        res = run_eval(name, args.foileshtik_bin, rows, url, model, key, det_only, trace, args.retry_failed)
         lines.append(
             f"| {name} | {res['n']} ({res['hacks']}/{res['clean']}) | "
             f"{fmt(res['roc_auc'])} | {fmt(res['tpr_1pct_fpr'])} | {fmt(res['tpr_5pct_fpr'])} | "

@@ -1,5 +1,5 @@
 [package]
-name = "foilershtik"
+name = "foileshtik"
 version = "0.1.0"
 edition = "2024"
 description = "Harness-agnostic blind cross-family and local auditor hook for catching AI coding sabotage, metric fabrication, and silent degradation."

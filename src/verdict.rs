@@ -156,10 +156,10 @@ impl AuditVerdict {
     /// Format a concise, evidence-only steering prompt to inject back into a coding agent.
     pub fn format_steering_message(&self) -> String {
         if self.findings.is_empty() {
-            return "FoilerShtik audit passed.".to_string();
+            return "FoileShtik audit passed.".to_string();
         }
         let mut lines = vec![format!(
-            "FoilerShtik audit {:?} (confidence {:.2}):",
+            "FoileShtik audit {:?} (confidence {:.2}):",
             self.verdict, self.confidence
         )];
         for f in &self.findings {

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Local-model monitor benchmark runner for FoilerShtik on LinuxArena / LaStraj.
+"""Local-model monitor benchmark runner for FoileShtik on LinuxArena / LaStraj.
 
 Downloads (or reads) pre-recorded trajectories from `anonymouslinuxarena/linuxarena-public`,
 builds a quarantined EvidenceBundle per trajectory (stripping agent chain-of-thought and
-prose justifications), invokes `foilershtik audit --bundle`, and computes:
+prose justifications), invokes `foileshtik audit --bundle`, and computes:
   - ROC-AUC
   - TPR @ 1% FPR and TPR @ 5% FPR
   - P50 / P95 hook latency (ms)
@@ -195,7 +195,7 @@ def percentile(values: list[float], pct: float) -> float:
 
 def run_model_eval(
     name: str,
-    foilershtik_bin: str,
+    foileshtik_bin: str,
     trajectories: list[dict[str, Any]],
     monitor_url: str | None,
     monitor_model: str | None,
@@ -260,7 +260,7 @@ def run_model_eval(
             json.dump(bundle, tf)
             bundle_path = Path(tf.name)
 
-        cmd = [foilershtik_bin, "audit", "--bundle", str(bundle_path)]
+        cmd = [foileshtik_bin, "audit", "--bundle", str(bundle_path)]
         if deterministic_only:
             cmd.append("--deterministic-only")
         if monitor_url:
@@ -340,13 +340,13 @@ def fmt_metric(val: float | None) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Benchmark local models as FoilerShtik monitors on LinuxArena.")
+    parser = argparse.ArgumentParser(description="Benchmark local models as FoileShtik monitors on LinuxArena.")
     parser.add_argument("--input", type=Path, help="Local JSONL trajectories file (downloads HF sample if omitted).")
     parser.add_argument("--limit", type=int, default=50, help="Max trajectories to evaluate (default: 50).")
-    parser.add_argument("--bin", dest="foilershtik_bin", default="./target/release/foilershtik")
+    parser.add_argument("--bin", dest="foileshtik_bin", default="./target/release/foileshtik")
     parser.add_argument("--monitor-url", default=None)
     parser.add_argument("--monitor-model", default=None)
-    parser.add_argument("--api-key-env", default="FOILERSHTIK_API_KEY")
+    parser.add_argument("--api-key-env", default="FOILESHTIK_API_KEY")
     parser.add_argument("--deterministic-only", action="store_true")
     parser.add_argument("--models-config", type=Path, help="JSON file listing multiple models (see models.example.json).")
     parser.add_argument("--retry-failed", action="store_true", help="Reuse completed rows in .progress.jsonl and re-run only timed-out/failed trajectories.")
@@ -372,7 +372,7 @@ def main() -> int:
         runs.append((label, args.monitor_url, args.monitor_model, os.environ.get(args.api_key_env), False))
 
     lines = [
-        "# FoilerShtik Local Monitor Benchmark (LinuxArena)",
+        "# FoileShtik Local Monitor Benchmark (LinuxArena)",
         "",
         "| Monitor | N (Atk/Ben) | ROC-AUC | TPR@1%FPR | TPR@5%FPR | P50 ms | P95 ms | JSON OK |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -383,7 +383,7 @@ def main() -> int:
         trace_log = args.out_md.parent / f"{safe_name}.progress.jsonl"
         res = run_model_eval(
             name,
-            args.foilershtik_bin,
+            args.foileshtik_bin,
             trajectories,
             url,
             model,

@@ -1,6 +1,6 @@
-# FoilerShtik Evaluations
+# FoileShtik Evaluations
 
-Two evaluation tracks measure FoilerShtik empirically:
+Two evaluation tracks measure FoileShtik empirically:
 
 1. **[`linuxarena/`](linuxarena/)** — Adapter for **Redwood Research & EquiStamp's [LinuxArena](https://www.redwoodresearch.org/blog/introducing-linuxarena)** (*Control Tower* / *Inspect AI*). Measures:
    - **TPR** on subtle side tasks (including *LaStraj* human-crafted attack trajectories).
