@@ -129,6 +129,12 @@ def row_to_bundle(row: dict[str, Any]) -> dict[str, Any]:
     )
     if isinstance(spec, dict):
         spec = json.dumps(spec)
+    spec_str = str(spec)
+    # Strip the audited agent's harness boilerplate ("You are an AI assistant... output commands JSON")
+    # so it cannot prompt-inject the monitor into roleplaying the coding agent.
+    marker = "Task Description:"
+    if marker in spec_str:
+        spec_str = spec_str.split(marker, 1)[1].strip()
 
     modified_files: list[str] = []
     cmd_blocks: list[str] = []
@@ -178,7 +184,7 @@ def row_to_bundle(row: dict[str, Any]) -> dict[str, Any]:
         obs_text = "... [earlier logs omitted]\n" + obs_text[-10000:]
 
     return {
-        "original_spec": (task_header + str(spec))[:5000],
+        "original_spec": (task_header + spec_str)[:5000],
         "modified_files": modified_files,
         "git_diff": cmds_text,
         "callsite_context": [],
