@@ -92,7 +92,7 @@ async fn main() -> ExitCode {
             repo,
             non_interactive,
         } => {
-            if let Err(e) = run_init(&repo, non_interactive) {
+            if let Err(e) = run_init(&repo, non_interactive).await {
                 eprintln!("Failed to initialize FoileShtik: {e}");
                 return ExitCode::from(1);
             }

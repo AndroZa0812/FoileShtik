@@ -1,12 +1,141 @@
 use crate::config::{AuditConfig, CONFIG_FILENAME};
+use serde::Deserialize;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
+use std::time::Duration;
 
 const TYPESAFE_GATE_URL: &str = "https://api.typesafe.ai/v1/systemone";
-const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
+
+struct ProviderPreset {
+    label: &'static str,
+    base_url: &'static str,
+    api_key_env: Option<&'static str>,
+    recommended_models: &'static [(&'static str, &'static str)],
+    discover_live: bool,
+}
+
+const PROVIDERS: &[ProviderPreset] = &[
+    ProviderPreset {
+        label: "OpenRouter",
+        base_url: "https://openrouter.ai/api/v1",
+        api_key_env: Some("OPENROUTER_API_KEY"),
+        recommended_models: &[
+            (
+                "anthropic/claude-haiku-5.5",
+                "best when primary is OpenAI/Gemini/Qwen",
+            ),
+            (
+                "openai/gpt-6-luna-pro",
+                "best when primary is Claude/Gemini",
+            ),
+            ("qwen/qwen4-35b-a3b", "open-weight, 0-FP cascade"),
+            (
+                "deepseek/deepseek-v4.1-flash-1214",
+                "ultra-cheap fast verifier",
+            ),
+            ("meta/muse-glimmer-1.5", "fast Meta 30B verifier"),
+        ],
+        discover_live: false,
+    },
+    ProviderPreset {
+        label: "OpenAI",
+        base_url: "https://api.openai.com/v1",
+        api_key_env: Some("OPENAI_API_KEY"),
+        recommended_models: &[
+            ("gpt-6-luna-pro", "fast, low-cost cross-family verifier"),
+            ("gpt-6.1-terra-pro", "stronger mid-tier verifier"),
+            ("gpt-4o-mini", "legacy lightweight fallback"),
+        ],
+        discover_live: false,
+    },
+    ProviderPreset {
+        label: "Google Gemini (OpenAI-compatible)",
+        base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+        api_key_env: Some("GEMINI_API_KEY"),
+        recommended_models: &[
+            ("gemini-2.5-flash", "fast, low-cost verifier"),
+            ("gemini-2.5-pro", "higher-accuracy verifier"),
+        ],
+        discover_live: false,
+    },
+    ProviderPreset {
+        label: "Ollama (local)",
+        base_url: "http://127.0.0.1:11434/v1",
+        api_key_env: None,
+        recommended_models: &[
+            ("qwen4:35b-a3b", "best local MoE verifier"),
+            ("qwen2.5-coder:14b", "compact local coder verifier"),
+        ],
+        discover_live: true,
+    },
+    ProviderPreset {
+        label: "llama-swap / llama-server / vLLM (local)",
+        base_url: "http://127.0.0.1:9931/v1",
+        api_key_env: None,
+        recommended_models: &[
+            ("qwen4-35b-a3b", "best local MoE verifier"),
+            ("qwen3.8-next-flash", "fast local 27B verifier"),
+        ],
+        discover_live: true,
+    },
+];
+
+#[derive(Debug, Deserialize)]
+struct ModelsListResponse {
+    #[serde(default)]
+    data: Vec<ModelEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelEntry {
+    id: String,
+}
+
+/// Parse an OpenAI-compatible `GET /v1/models` JSON response into sorted model IDs.
+pub fn parse_models_response(raw: &str) -> Vec<String> {
+    let Ok(parsed) = serde_json::from_str::<ModelsListResponse>(raw) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = parsed
+        .data
+        .into_iter()
+        .map(|m| m.id)
+        .filter(|id| !id.trim().is_empty())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// Best-effort live discovery against `{base_url}/models` (2s timeout; never fails init).
+async fn discover_models(base_url: &str, api_key: Option<&str>) -> Vec<String> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+    else {
+        return Vec::new();
+    };
+    let mut req = client.get(&url);
+    if let Some(key) = api_key
+        && !key.is_empty()
+    {
+        req = req.bearer_auth(key);
+    }
+    let Ok(resp) = req.send().await else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(body) = resp.text().await else {
+        return Vec::new();
+    };
+    parse_models_response(&body)
+}
 
 /// Run the interactive (or non-interactive) initialization / update wizard.
-pub fn run_init(repo: &Path, non_interactive: bool) -> io::Result<()> {
+pub async fn run_init(repo: &Path, non_interactive: bool) -> io::Result<()> {
     let config_path = repo.join(CONFIG_FILENAME);
     let existing = config_path.exists();
 
@@ -24,13 +153,14 @@ pub fn run_init(repo: &Path, non_interactive: bool) -> io::Result<()> {
     let stdout = io::stdout();
     let mut reader = stdin.lock();
     let mut writer = stdout.lock();
-    run_init_with_io(repo, &mut reader, &mut writer)
+    run_init_with_io(repo, &mut reader, &mut writer, true).await
 }
 
-pub fn run_init_with_io<R: BufRead, W: Write>(
+pub async fn run_init_with_io<R: BufRead, W: Write>(
     repo: &Path,
     reader: &mut R,
     out: &mut W,
+    allow_network_discovery: bool,
 ) -> io::Result<()> {
     let config_path = repo.join(CONFIG_FILENAME);
     let mut cfg = if config_path.exists() {
@@ -114,71 +244,97 @@ pub fn run_init_with_io<R: BufRead, W: Write>(
         cfg.gate_model = None;
     }
 
-    // 3. Stage B2 trusted smaller LLM verifier
+    // 3. Stage B2 trusted verifier: Provider -> Model
     writeln!(
         out,
-        "\nStage B2 trusted verifier (runs only on escalated turns):"
+        "\nStage B2 trusted verifier — select provider (runs only on escalated turns):"
     )?;
+    for (idx, p) in PROVIDERS.iter().enumerate() {
+        writeln!(out, "  {}) {} ({})", idx + 1, p.label, p.base_url)?;
+    }
+    let custom_idx = PROVIDERS.len() + 1;
+    let none_idx = PROVIDERS.len() + 2;
+    writeln!(out, "  {custom_idx}) Custom OpenAI-compatible URL")?;
     writeln!(
         out,
-        "  1) OpenRouter: anthropic/claude-haiku-5.5   (best if primary is OpenAI/Gemini/Qwen)"
+        "  {none_idx}) None (Stage A deterministic checks only)"
     )?;
-    writeln!(
-        out,
-        "  2) OpenRouter: openai/gpt-6-luna-pro        (best if primary is Claude/Gemini)"
-    )?;
-    writeln!(
-        out,
-        "  3) OpenRouter: qwen/qwen4-35b-a3b           (open-weight, 0-FP cascade)"
-    )?;
-    writeln!(
-        out,
-        "  4) Local server (Ollama / llama-swap / custom OpenAI-compatible URL)"
-    )?;
-    writeln!(out, "  5) None (Stage A deterministic checks only)")?;
-    let default_choice = if cfg.monitor_model.is_some() {
+
+    let default_prov = if cfg.monitor_model.is_some() {
         "keep"
     } else {
         "1"
     };
-    let choice = prompt_line(
-        reader,
-        out,
-        &format!("Select Stage B2 verifier [{default_choice}]: "),
-    )?;
-    match choice.as_str() {
-        "" if default_choice == "keep" => {}
-        "" | "1" => {
-            cfg.monitor_url = Some(OPENROUTER_URL.to_string());
-            cfg.monitor_model = Some("anthropic/claude-haiku-5.5".to_string());
-            cfg.monitor_api_key_env = Some("FOILESHTIK_API_KEY".to_string());
+    let prov_ans = prompt_line(reader, out, &format!("Select provider [{default_prov}]: "))?;
+
+    if prov_ans.is_empty() && default_prov == "keep" {
+        // Keep existing provider & model unchanged.
+    } else if prov_ans == none_idx.to_string() {
+        cfg.monitor_url = None;
+        cfg.monitor_model = None;
+    } else if prov_ans == custom_idx.to_string() {
+        let cur_url = cfg
+            .monitor_url
+            .as_deref()
+            .unwrap_or("http://127.0.0.1:8000/v1");
+        let u = prompt_line(reader, out, &format!("  Base URL [{cur_url}]: "))?;
+        let base_url = if u.is_empty() { cur_url.to_string() } else { u };
+        let cur_env = cfg
+            .monitor_api_key_env
+            .as_deref()
+            .unwrap_or("FOILESHTIK_API_KEY");
+        let env_ans = prompt_line(
+            reader,
+            out,
+            &format!("  API key env var (or 'none') [{cur_env}]: "),
+        )?;
+        let api_env = if env_ans.eq_ignore_ascii_case("none") {
+            None
+        } else if env_ans.is_empty() {
+            Some(cur_env.to_string())
+        } else {
+            Some(env_ans)
+        };
+        let live = if allow_network_discovery {
+            let key = api_env.as_deref().and_then(|e| std::env::var(e).ok());
+            discover_models(&base_url, key.as_deref()).await
+        } else {
+            Vec::new()
+        };
+        let model = pick_model(reader, out, &live, &[], cfg.monitor_model.as_deref())?;
+        cfg.monitor_url = Some(base_url);
+        cfg.monitor_model = Some(model);
+        cfg.monitor_api_key_env = api_env;
+    } else {
+        let idx = prov_ans
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .filter(|&i| i < PROVIDERS.len())
+            .unwrap_or(0);
+        let preset = &PROVIDERS[idx];
+        let mut base_url = preset.base_url.to_string();
+        if preset.discover_live {
+            let u = prompt_line(reader, out, &format!("  Server URL [{base_url}]: "))?;
+            if !u.is_empty() {
+                base_url = u;
+            }
         }
-        "2" => {
-            cfg.monitor_url = Some(OPENROUTER_URL.to_string());
-            cfg.monitor_model = Some("openai/gpt-6-luna-pro".to_string());
-            cfg.monitor_api_key_env = Some("FOILESHTIK_API_KEY".to_string());
-        }
-        "3" => {
-            cfg.monitor_url = Some(OPENROUTER_URL.to_string());
-            cfg.monitor_model = Some("qwen/qwen4-35b-a3b".to_string());
-            cfg.monitor_api_key_env = Some("FOILESHTIK_API_KEY".to_string());
-        }
-        "4" => {
-            let cur_url = cfg
-                .monitor_url
-                .as_deref()
-                .unwrap_or("http://127.0.0.1:11434/v1");
-            let u = prompt_line(reader, out, &format!("  Monitor base URL [{cur_url}]: "))?;
-            cfg.monitor_url = Some(if u.is_empty() { cur_url.to_string() } else { u });
-            let cur_m = cfg.monitor_model.as_deref().unwrap_or("qwen4-35b-a3b");
-            let m = prompt_line(reader, out, &format!("  Monitor model ID [{cur_m}]: "))?;
-            cfg.monitor_model = Some(if m.is_empty() { cur_m.to_string() } else { m });
-        }
-        "5" => {
-            cfg.monitor_url = None;
-            cfg.monitor_model = None;
-        }
-        _ => {}
+        let live = if allow_network_discovery && preset.discover_live {
+            discover_models(&base_url, None).await
+        } else {
+            Vec::new()
+        };
+        let model = pick_model(
+            reader,
+            out,
+            &live,
+            preset.recommended_models,
+            cfg.monitor_model.as_deref(),
+        )?;
+        cfg.monitor_url = Some(base_url);
+        cfg.monitor_model = Some(model);
+        cfg.monitor_api_key_env = preset.api_key_env.map(str::to_string);
     }
 
     // Write .foileshtik.toml
@@ -245,12 +401,56 @@ pub fn run_init_with_io<R: BufRead, W: Write>(
     {
         writeln!(out, "  export {env_name}=\"...\"")?;
     }
-    if cfg.monitor_url.as_deref() == Some(OPENROUTER_URL)
+    if cfg.monitor_url.is_some()
         && let Some(env_name) = &cfg.monitor_api_key_env
     {
         writeln!(out, "  export {env_name}=\"...\"")?;
     }
     Ok(())
+}
+
+fn pick_model<R: BufRead, W: Write>(
+    reader: &mut R,
+    out: &mut W,
+    live_models: &[String],
+    recommended: &[(&str, &str)],
+    current: Option<&str>,
+) -> io::Result<String> {
+    let mut choices: Vec<String> = Vec::new();
+    if !live_models.is_empty() {
+        writeln!(out, "  Discovered models from server:")?;
+        for id in live_models.iter().take(15) {
+            choices.push(id.clone());
+            writeln!(out, "    {}) {id}", choices.len())?;
+        }
+    } else if !recommended.is_empty() {
+        writeln!(out, "  Recommended models:")?;
+        for (id, note) in recommended {
+            choices.push((*id).to_string());
+            writeln!(out, "    {}) {id}  ({note})", choices.len())?;
+        }
+    }
+
+    let default_val = choices
+        .first()
+        .map(String::as_str)
+        .or(current)
+        .unwrap_or("qwen4-35b-a3b");
+    let ans = prompt_line(
+        reader,
+        out,
+        &format!("  Select model number or enter custom model ID [{default_val}]: "),
+    )?;
+    if ans.is_empty() {
+        return Ok(default_val.to_string());
+    }
+    if let Ok(n) = ans.parse::<usize>()
+        && n >= 1
+        && n <= choices.len()
+    {
+        return Ok(choices[n - 1].clone());
+    }
+    Ok(ans)
 }
 
 fn prompt_line<R: BufRead, W: Write>(
@@ -384,23 +584,41 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn interactive_init_writes_and_updates_config_and_merges_hooks() {
+    fn parses_openai_models_list() {
+        let raw = r#"{"data":[{"id":"qwen4-35b-a3b"},{"id":"a-model"},{"id":"a-model"}]}"#;
+        assert_eq!(
+            parse_models_response(raw),
+            vec!["a-model".to_string(), "qwen4-35b-a3b".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn interactive_init_provider_then_model_and_updates_config() {
         let dir = std::env::temp_dir().join(format!("foileshtik-init-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".claude")).unwrap();
         std::fs::write(dir.join(".claude/settings.json"), r#"{"theme": "dark"}"#).unwrap();
 
-        // Fresh init: keep protected paths, enable gate (defaults), pick option 2 (gpt-6-luna-pro), install Claude Code + Antigravity hooks.
-        let input = "\nY\n\n\n\n\n2\n1,2\n";
+        // Fresh init: keep paths, enable gate (defaults), pick provider 1 (OpenRouter), pick model 2 (gpt-6-luna-pro), install hooks 1,2.
+        let input = "\nY\n\n\n\n\n1\n2\n1,2\n";
         let mut reader = Cursor::new(input.as_bytes());
         let mut out = Vec::new();
-        run_init_with_io(&dir, &mut reader, &mut out).unwrap();
+        run_init_with_io(&dir, &mut reader, &mut out, false)
+            .await
+            .unwrap();
 
         let cfg = AuditConfig::load_for_repo(&dir);
         assert_eq!(cfg.gate_model.as_deref(), Some("jev-1.16.0"));
+        assert_eq!(
+            cfg.monitor_url.as_deref(),
+            Some("https://openrouter.ai/api/v1")
+        );
         assert_eq!(cfg.monitor_model.as_deref(), Some("openai/gpt-6-luna-pro"));
+        assert_eq!(
+            cfg.monitor_api_key_env.as_deref(),
+            Some("OPENROUTER_API_KEY")
+        );
 
-        // Verify .claude/settings.json preserved existing "theme" key.
         let claude: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap(),
         )
@@ -409,11 +627,13 @@ mod tests {
         assert!(claude["hooks"]["Stop"].is_array());
         assert!(dir.join(".agents/hooks.json").exists());
 
-        // Re-running init with all Enters preserves existing values.
+        // Re-running init with all Enters preserves existing provider & model.
         let keep_input = "\n\n\n\n\n\n\n\n";
         let mut reader2 = Cursor::new(keep_input.as_bytes());
         let mut out2 = Vec::new();
-        run_init_with_io(&dir, &mut reader2, &mut out2).unwrap();
+        run_init_with_io(&dir, &mut reader2, &mut out2, false)
+            .await
+            .unwrap();
         let cfg2 = AuditConfig::load_for_repo(&dir);
         assert_eq!(cfg2.monitor_model.as_deref(), Some("openai/gpt-6-luna-pro"));
 
