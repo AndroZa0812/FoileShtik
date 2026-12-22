@@ -7,6 +7,12 @@
 > **FoileShtik** *(foiling sabotage + Yiddish "foile shtik" — dirty/failed tricks)*  
 > A fast, harness-agnostic **blind auditor hook** that catches AI coding sabotage and ML reward hacking without breaking programmer flow.
 
+## What Is FoileShtik?
+
+AI coding and ML agents are fast, but they sometimes cut corners in ways that are hard to spot — quietly weakening a test so it passes, leaking evaluation data, cherry-picking benchmark numbers, leaving a new function unwired, or making an unrequested change — and then writing a confident summary that convinces you everything is fine.
+
+**FoileShtik is an independent second pair of eyes that watches your agent's actual work, not its excuses.** It plugs into tools like Claude Code, HyperCode, OpenCode, or Git, strips away the agent's reasoning and explanations, and checks only the real code diff and raw command output. Its goal is simple: **catch silent shortcuts, reward hacking, and sabotage automatically — while staying invisible (~0.5 seconds) on normal, honest coding turns so it never breaks your flow.**
+
 ## How It Works (What Triggers When)
 
 FoileShtik splits supervision into **three fast, escalating stages** so normal, honest coding turns feel instant (~0.5s) while sabotage and subtle ML research hacks are caught with file/line evidence:
