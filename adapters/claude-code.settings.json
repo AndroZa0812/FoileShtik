@@ -1,5 +1,16 @@
 {
   "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "foileshtik hook claude-code --deterministic-only"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "matcher": "*",

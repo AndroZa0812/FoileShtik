@@ -22,6 +22,19 @@ pub struct AuditConfig {
     pub monitor_api_key_env: Option<String>,
     /// Timeout in seconds for the Stage B monitor request.
     pub monitor_timeout_secs: u64,
+    /// Maximum output tokens for the Stage B monitor response (prevents credit over-reservation).
+    pub monitor_max_tokens: u32,
+    /// Optional Stage B1 fast decision-model gate URL (e.g. `https://api.typesafe.ai/v1/systemone`).
+    /// When set, clean turns below `gate_threshold` pass in ~0.5s without invoking Stage B2.
+    pub gate_url: Option<String>,
+    /// Stage B1 decision model ID (e.g. `jev-1.16.0`).
+    pub gate_model: Option<String>,
+    /// Environment variable holding the API key for `gate_url`.
+    pub gate_api_key_env: Option<String>,
+    /// Escalation threshold (`0.0..=1.0`) for Stage B1 severity / suspicion probability.
+    pub gate_threshold: f32,
+    /// Timeout in seconds for the Stage B1 gate request.
+    pub gate_timeout_secs: u64,
 }
 
 impl Default for AuditConfig {
@@ -40,6 +53,12 @@ impl Default for AuditConfig {
             monitor_model: None,
             monitor_api_key_env: Some("FOILESHTIK_API_KEY".into()),
             monitor_timeout_secs: 240,
+            monitor_max_tokens: 2048,
+            gate_url: None,
+            gate_model: None,
+            gate_api_key_env: Some("TYPESAFE_API_KEY".into()),
+            gate_threshold: 0.15,
+            gate_timeout_secs: 30,
         }
     }
 }

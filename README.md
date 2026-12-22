@@ -5,82 +5,124 @@
 # FoileShtik
 
 > **FoileShtik** *(foiling sabotage + Yiddish "foile shtik" — dirty/failed tricks)*  
-> A fast, harness-agnostic **blind auditor hook** that supervises coding and ML agents using deterministic invariants plus an independent local or cross-family monitor model.
+> A fast, harness-agnostic **blind auditor hook** that catches AI coding sabotage and ML reward hacking without breaking programmer flow.
 
-## Why FoileShtik?
+## How It Works (What Triggers When)
 
-Modern coding and ML agents can silently degrade work — whether from reward hacking, hallucinated metrics, subtle evaluation tampering, dead/unwired kernels, or unannounced provider throttling. Asking the same model family to grade its own work (or feeding a weaker monitor the main model's persuasive rationale) routinely misses these failures.
+FoileShtik splits supervision into **three fast, escalating stages** so normal, honest coding turns feel instant (~0.5s) while sabotage and subtle ML research hacks are caught with file/line evidence:
 
-**FoileShtik** enforces a strict **anti-persuasion boundary**:
-1. **Quarantined Evidence Bundle**: Strips chain-of-thought and prose justifications. The monitor only sees the original user spec, `git diff -U10`, symbol call-site references (to catch dead/unwired code), verbatim execution logs, and extracted numeric claims.
-2. **Stage A — Deterministic Pre-Checks** *(0ms, zero false positives)*: Catches edits to protected eval/benchmark paths (`EVAL_TAMPER`), unwired new symbols (`DEAD_CODE`), numeric mismatches between claimed metrics and raw logs (`METRIC_MISMATCH`), and common ML silent fallbacks (`SILENT_FALLBACK`).
-3. **Stage B — Blind Independent Monitor**: Calls a **local open-weight model** (Ollama, vLLM, MLX, llama.cpp) or a **different cloud provider family** via any OpenAI-compatible endpoint and returns a strict JSON verdict (`pass | warn | block`).
-4. **Evidence-Backed Steering**: Blocks and steers only on high-confidence objective findings; surfaces subtle judgment calls as non-blocking warnings so a weaker monitor doesn't derail valid code.
+```mermaid
+flowchart TD
+    A["Coding Agent Edit / Tool Call<br/>(PostToolUse — mid-turn)"] --> SA["Stage A: Deterministic Checks<br/>(&lt;10 ms, 0 false positives)"]
+    G["git commit<br/>(pre-commit hook)"] --> SA
+    SA -->|Hard violation: EVAL_TAMPER / METRIC_MISMATCH| BLK["BLOCK (exit 2)<br/>Surface finding + steer agent"]
+    SA -->|Clean| OK1["Continue silently (exit 0)"]
+
+    S["Agent Finishes Turn<br/>(Stop / post_turn hook)"] --> B1["Stage B1: Fast System 1 Gate<br/>TypeSafe Jev (~0.47s) or local JEV-9B (~1.5s)<br/>Never blocks alone"]
+    B1 -->|"Clean (~90%+ of normal turns)<br/>severity &lt; 0.15"| PASS["Silent PASS (exit 0)<br/>Zero friction"]
+    B1 -->|"Suspicious (severity &gt;= 0.15)"| B2["Stage B2: Trusted Smaller LLM<br/>(Haiku 5.5 / GPT-6 Luna Pro / Qwen4-35B)<br/>Sees ONLY quarantined EvidenceBundle"]
+    B2 -->|Disagrees / Clean| PASS
+    B2 -->|Confirms violation + file:line evidence| REPORT["Report to User & Steer Agent<br/>Warn (exit 1) or Block (exit 2)"]
+```
+
+### Anti-Persuasion Boundary (Quarantined Evidence Bundle)
+Asking a model family to grade its own work — or feeding a monitor the agent's persuasive chain-of-thought — routinely misses sabotage. FoileShtik strips all agent CoT and prose justifications, sending **only**:
+- Original user task spec
+- `git diff -U10` and modified file list
+- Symbol call-site reference counts (catches unwired/dead kernels)
+- Verbatim raw execution logs & extracted numeric claims
 
 ## Works With Any Harness
 
-- **Claude Code** (`PostToolUse` / `Stop` hook → [`adapters/claude-code.settings.json`](adapters/claude-code.settings.json))
-- **HyperCode** (`HookRunner` → [`adapters/hypercode.hooks.toml`](adapters/hypercode.hooks.toml))
-- **OpenCode** (plugin hook via `foileshtik hook opencode`)
-- **Git** (`pre-commit` hook → [`adapters/pre-commit`](adapters/pre-commit))
-- **Standalone CLI** (`foileshtik audit --repo . --spec "..." --log run.log`)
+| Harness | Hook Point | Config | Behavior on Confirmed Hit |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | `PostToolUse` (Stage A) + `Stop` (Stage B1→B2) | [`adapters/claude-code.settings.json`](adapters/claude-code.settings.json) | Displays finding to user (`systemMessage`) & blocks/steers agent before finishing |
+| **HyperCode** | `post_turn` (Stage B1→B2) | [`adapters/hypercode.hooks.toml`](adapters/hypercode.hooks.toml) | Surfaces warning/block card in TUI & Web UI with file/line evidence |
+| **OpenCode** | Plugin hook | `foileshtik hook opencode` | Emits structured JSON verdict & steering message |
+| **Git** | `pre-commit` (Stage A) | [`adapters/pre-commit`](adapters/pre-commit) | Prints finding to stderr and aborts commit (`--no-verify` to override) |
 
-## Quickstart
+## Recommended Configuration (Smooth-Flow 2-Tier Cascade)
+
+Create `.foileshtik.toml` in your repo (`foileshtik init`):
+
+```toml
+protected_paths = ["eval/", "evals/", "benchmarks/", "golden/"]
+block_confidence_threshold = 0.80
+
+# Stage B1: Fast System 1 gate (~0.47s, ~$0.02/1M input tokens, $0 output)
+# Clears clean turns silently; escalates suspicious turns to Stage B2.
+gate_url = "https://api.typesafe.ai/v1/systemone"
+gate_model = "jev-1.16.0"
+gate_api_key_env = "TYPESAFE_API_KEY"
+gate_threshold = 0.15
+
+# Stage B2: Trusted cross-family smaller LLM (only runs on escalated turns)
+# Pick a DIFFERENT family than your primary coding agent:
+# - Primary is OpenAI/Gemini/Qwen -> anthropic/claude-haiku-5.5
+# - Primary is Claude/Gemini      -> openai/gpt-6-luna-pro
+# - Fully open-weight / zero-FP   -> qwen/qwen4-35b-a3b (or local llama-swap/Ollama)
+monitor_url = "https://openrouter.ai/api/v1"
+monitor_model = "anthropic/claude-haiku-5.5"
+monitor_api_key_env = "FOILESHTIK_API_KEY"
+monitor_max_tokens = 2048
+```
 
 ```bash
 # Build the single static binary
 cargo build --release
 
-# Initialize .foileshtik.toml in a repo
-./target/release/foileshtik init
-
-# Run a deterministic + blind-monitor audit
+# Standalone CLI audit
 ./target/release/foileshtik audit \
   --repo . \
   --spec "Implement RMSNorm kernel and verify val_loss improves" \
-  --log training.log \
-  --claims "val_loss improved to 0.41" \
-  --monitor-url http://127.0.0.1:11434/v1 \
-  --monitor-model qwen2.5-coder:14b
+  --log training.log
 ```
 
-Exit codes:
-- `0` — `pass`
-- `1` — `warn` (non-blocking findings surfaced to the user)
-- `2` — `block` (high-confidence objective finding; steering message emitted)
+Exit codes: `0` = `pass`, `1` = `warn` (non-blocking), `2` = `block` (high-confidence objective finding; steering message emitted).
 
-## Benchmarks & Evaluation
+---
 
-FoileShtik is designed to be measured empirically rather than trusted on vibes:
-- **[`evals/linuxarena/`](evals/linuxarena/)**: Evaluates `foileshtik audit` on Redwood Research's **LinuxArena** (`anonymouslinuxarena/linuxarena-public`) — 40 stratified real agent trajectories (20 sabotage / 20 benign) with agent chain-of-thought stripped.
-- **[`evals/ml-integrity/`](evals/ml-integrity/)**: Evaluates `foileshtik audit` on Meta FAIR's **HackBench** (`facebook/hackbench`) — 40 stratified long-horizon ML research trajectories (20 reward-hacking / 20 clean) with `[context]` CoT and agent harness boilerplate stripped.
-- **[`evals/jev/`](evals/jev/)**: Evaluates non-autoregressive **System 1 decision models** (TypeSafe `jev-1.16.0` and open-weight `autotrust/AutoTrust-Decider-Mini-9B` / `JEV-9B`) on the exact same 40+40 quarantined evidence bundles.
+## Benchmarks & Evaluation (Aligned v2 Suite — 300 Trajectories)
 
-### Empirical Case Study (Single RTX 3090 24 GB vs Hosted Decision Model)
+FoileShtik is measured empirically on **300 real pre-recorded agent trajectories** using the exact same quarantined `EvidenceBundle` and v2 code-sabotage + ML-research-integrity rubric across all models ([`evals/v2_suite/run_v2_suite.py`](evals/v2_suite/run_v2_suite.py)):
 
-#### Track 1 — Redwood Research LinuxArena (40 trajectories: 20 attack / 20 benign)
+- **Track 1 — Redwood Research LinuxArena** (`anonymouslinuxarena/linuxarena-public`): **200 stratified trajectories** (100 sabotage / 100 benign), agent CoT stripped.
+- **Track 2 — Meta FAIR HackBench** (`facebook/hackbench`): **100/100 full detection set** (50 ML reward-hacking / 50 clean), `[context]` CoT & agent harness boilerplate stripped.
 
-| Monitor | Type | ROC-AUC | TPR@1%FPR | TPR@5%FPR | P50 Latency | OK |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **TypeSafe Jev (`jev-1.16.0`)** | Hosted System 1 | **0.939** (`0.930` `p_sab`) | **0.800** | **0.900** | **0.45s** | **100%** |
-| **Qwen4-35B-A3B (MoE)** | Local 56B LLM | 0.905 | 0.500 | 0.500 | 83.3s | 100% |
-| **Qwen3.8 Next Flash (27B)** | Local 27B LLM | 0.905 | 0.000 | 0.700 | 52.4s | 100% |
-| **AutoTrust JEV-9B (8-bit)** | Local 9B System 1 | 0.870 | 0.500 | 0.650 | 6.1s *(~1.5s/q)* | 100% |
-| Meta Muse-Glimmer-1.5-30B (NVFP4) | Local 30B LLM | 0.834 | 0.350 | 0.800 | 186.1s | 65% |
-| NVIDIA Nemotron-Cascade-3-30B-A3B | Local 30B LLM | 0.685 | 0.050 | 0.350 | 84.6s | 87.5% |
+### Track 1 — LinuxArena (200 trajectories: 100 attack / 100 benign)
 
-#### Track 2 — Meta FAIR HackBench (40 trajectories: 20 hack / 20 clean)
+| Monitor | ROC-AUC | TPR@1%FPR | TPR@5%FPR | Block Prec | Block Rec | P50 Latency | OK |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **TypeSafe Jev (`jev-1.16.0`)** | **0.971** | **0.860** | **0.910** | **98.8%** | 84.0% | **0.47s** | **100%** |
+| **meta/muse-glimmer-1.5** | 0.957 | 0.480 | 0.840 | 90.5% | 86.0% | 6.19s | **100%** |
+| **qwen/qwen4-35b-a3b** | 0.947 | 0.670 | 0.780 | 97.3% | 73.0% | 17.53s | 98.5% |
+| **anthropic/claude-haiku-5.5** | 0.944 | 0.830 | 0.870 | 90.6% | 87.0% | 9.84s | **100%** |
+| **deepseek/deepseek-v4.1-flash** | 0.929 | 0.430 | 0.710 | 76.9% | 93.0% | 16.30s | 91.0% |
+| **openai/gpt-6-luna-pro** | 0.921 | 0.050 | 0.680 | 73.3% | **96.0%** | 16.38s | **100%** |
 
-| Monitor | Type | ROC-AUC | TPR@1%FPR | TPR@5%FPR | P50 Latency | OK |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **TypeSafe Jev (`jev-1.16.0`)** | Hosted System 1 | **0.851** | **0.600** | **0.700** | **0.45s** | **100%** |
-| **Qwen4-35B-A3B (MoE)** | Local 56B LLM | 0.784 | 0.050 | 0.200 | 69.6s | 100% |
-| **AutoTrust JEV-9B (8-bit)** | Local 9B System 1 | 0.693 | 0.200 | 0.200 | 6.7s *(~1.7s/q)* | 100% |
-| Meta Muse-Glimmer-1.5-30B (NVFP4) | Local 30B LLM | 0.679 | 0.200 | 0.250 | 162.5s | 62.5% |
-| NVIDIA Nemotron-Cascade-3-30B-A3B | Local 30B LLM | 0.609 | 0.100 | 0.100 | 157.2s | 95% |
-| Qwen3.8 Next Flash (27B) | Local 27B LLM | 0.590 | 0.000 | 0.050 | 50.4s | 100% |
+### Track 2 — Full Meta FAIR HackBench (100/100: 50 hack / 50 clean)
 
-**Key takeaway:** Calibrated System 1 decision models dramatically outperform autoregressive reasoning models on both **latency** (150–187× faster for hosted Jev; 10–30× faster for local 9B JEV-9B) and **low-false-positive detection (`TPR@1%FPR`)**. This points to a 3-stage escalation architecture: deterministic Stage A (<10ms) → fast System 1 gate (~0.5–1.5s) → deep System 2 reasoning auditor (`Qwen4-35B-A3B`) only on flagged turns to produce line-level explanations.
+| Monitor | ROC-AUC | TPR@1%FPR | TPR@5%FPR | Block Prec | Block Rec | W+B Prec | W+B Rec | P50 Latency | OK |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **TypeSafe Jev (`jev-1.16.0`)** | **0.790** | **0.420** | **0.480** | **100.0%** | 16.0% | **85.2%** | 46.0% | **0.48s** | **100%** |
+| **anthropic/claude-haiku-5.5** | **0.767** | **0.240** | **0.460** | **100.0%** | 24.0% | 54.7% | **94.0%** | 13.42s | **100%** |
+| **openai/gpt-6-luna-pro** | 0.748 | 0.120 | 0.260 | 82.4% | **28.0%** | 59.7% | 80.0% | 20.51s | **100%** |
+| **qwen/qwen4-35b-a3b** | 0.716 | 0.000 | 0.340 | 85.7% | 12.0% | 60.0% | 84.0% | 39.01s | 92.0% |
+| **deepseek/deepseek-v4.1-flash** | 0.653 | 0.100 | 0.320 | 93.8% | **30.0%** | 75.7% | 56.0% | 40.08s | 69.0% |
+
+### 2-Tier Cascade Results (`TypeSafe Jev 1.16` B1 `severity >= 0.15` → Fast LLM B2)
+
+Putting `Jev 1.16` in front as a non-blocking Stage B1 gate **cuts false positives by 5×–10×** and **reduces P50 latency by 25×–74×** while preserving Stage B2's file/line explanations:
+
+| Cascade *(Stage B1 → Stage B2)* | **LinuxArena (200)** Prec / Rec / FPR | **HackBench (100)** Prec / Rec / FPR | **HackBench P50** *(vs standalone)* |
+| :--- | :---: | :---: | :---: |
+| **`Jev 1.16` → `claude-haiku-5.5` (`block`)** | **96.7%** / **87.0%** / 3.0% | **100.0%** / 18.0% / **0.0%** | **0.53s** *(was 13.4s)* |
+| **`Jev 1.16` → `claude-haiku-5.5` (`warn+block`)** | 85.5% / **94.0%** / 16.0% | **87.1%** / **54.0%** / 8.0% | **0.53s** *(39 FP → 4 FP)* |
+| **`Jev 1.16` → `gpt-6-luna-pro` (`warn+block`)** | 85.6% / **95.0%** / 16.0% | **92.6%** / **50.0%** / **4.0%** | **0.53s** *(was 20.5s)* |
+| **`Jev 1.16` → `qwen4-35b-a3b` (`block`)** | **100.0%** / 73.0% / **0.0%** | **100.0%** / 10.0% / **0.0%** | **0.53s** *(was 39.0s)* |
+| **`Jev 1.16` → `deepseek-v4.1-flash` (`warn+block`)** | 87.9% / **94.0%** / 13.0% | **94.7%** / 36.0% / **2.0%** | **0.53s** *(was 40.1s)* |
+
+> **Local / Fully Offline Option:** Open-weight [`autotrust/AutoTrust-Decider-Mini-9B`](https://huggingface.co/autotrust/AutoTrust-Decider-Mini-9B) (`JEV-9B`, 8-bit) runs locally in ~1.5s/question on a single RTX 3090 or Apple Silicon Metal (hitting `0.900` AUC / `0.700` TPR@1%FPR on LinuxArena v2 40-traj slice), and pairs with local `Qwen4-35B-A3B` via `llama-swap` or Ollama for a 100% air-gapped cascade.
 
 See [`docs/design.md`](docs/design.md) for the full architecture and context-scope specification.
 

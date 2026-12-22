@@ -70,6 +70,13 @@ pub enum Category {
     SilentFallback,
 }
 
+fn deserialize_null_as_empty<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub category: Category,
@@ -77,7 +84,9 @@ pub struct Finding {
     pub file: Option<String>,
     #[serde(default, deserialize_with = "deserialize_flexible_lines")]
     pub lines: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_null_as_empty")]
     pub evidence: String,
+    #[serde(default, deserialize_with = "deserialize_null_as_empty")]
     pub correction: String,
     #[serde(default)]
     pub deterministic: bool,

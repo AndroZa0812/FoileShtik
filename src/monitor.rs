@@ -47,6 +47,7 @@ struct ResponseFormat<'a> {
 struct ChatRequest<'a> {
     model: &'a str,
     temperature: f32,
+    max_tokens: u32,
     response_format: ResponseFormat<'a>,
     messages: Vec<ChatMessage<'a>>,
 }
@@ -77,6 +78,7 @@ pub async fn run_blind_monitor(
     model: &str,
     api_key: Option<&str>,
     timeout_secs: u64,
+    max_tokens: u32,
     bundle: &EvidenceBundle,
     stage_a_findings: &[Finding],
 ) -> Result<AuditVerdict, MonitorError> {
@@ -95,6 +97,7 @@ pub async fn run_blind_monitor(
     let mut req = client.post(&endpoint).json(&ChatRequest {
         model,
         temperature: 0.0,
+        max_tokens,
         response_format: ResponseFormat {
             kind: "json_object",
         },

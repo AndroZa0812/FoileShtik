@@ -2,12 +2,14 @@ pub mod adapters;
 pub mod bundle;
 pub mod checks;
 pub mod config;
+pub mod gate;
 pub mod monitor;
 pub mod verdict;
 
 use crate::bundle::{BundleInput, EvidenceBundle};
 use crate::checks::run_deterministic_checks;
 use crate::config::AuditConfig;
+use crate::gate::run_jev_gate;
 use crate::monitor::run_blind_monitor;
 use crate::verdict::AuditVerdict;
 use std::path::Path;
@@ -70,7 +72,42 @@ pub async fn run_audit_bundle(
             .and_then(|env_name| std::env::var(env_name).ok())
     });
 
-    let stage_b = if deterministic_only {
+    // Optional Stage B1 fast decision-model gate (never blocks alone; skips Stage B2 on clean turns).
+    let mut gate_cleared = false;
+    if !deterministic_only
+        && let (Some(g_url), Some(g_model)) =
+            (config.gate_url.as_deref(), config.gate_model.as_deref())
+    {
+        let g_key = config
+            .gate_api_key_env
+            .as_deref()
+            .and_then(|env_name| std::env::var(env_name).ok())
+            .unwrap_or_default();
+        if !g_key.is_empty() {
+            match run_jev_gate(
+                g_url,
+                g_model,
+                &g_key,
+                config.gate_timeout_secs,
+                config.gate_threshold,
+                bundle,
+            )
+            .await
+            {
+                Ok(res) if !res.escalated => {
+                    gate_cleared = true;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    eprintln!(
+                        "foileshtik: Stage B1 gate unavailable ({err}); escalating to Stage B2."
+                    );
+                }
+            }
+        }
+    }
+
+    let stage_b = if deterministic_only || gate_cleared {
         None
     } else if let (Some(url), Some(model)) = (monitor_url.as_deref(), monitor_model.as_deref()) {
         match run_blind_monitor(
@@ -78,6 +115,7 @@ pub async fn run_audit_bundle(
             model,
             api_key.as_deref(),
             config.monitor_timeout_secs,
+            config.monitor_max_tokens,
             bundle,
             &stage_a,
         )
