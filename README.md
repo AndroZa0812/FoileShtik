@@ -52,11 +52,11 @@ See **[`docs/integrations.md`](docs/integrations.md)** for copy-pasteable setup 
 ## Quickstart
 
 ```bash
-cargo build --release
-./target/release/foileshtik init
+curl -fsSL https://raw.githubusercontent.com/AndroZa0812/FoileShtik/main/install.sh | sh
+foileshtik init --global
 ```
 
-See **[`docs/getting-started.md`](docs/getting-started.md)** for the recommended 2-tier cascade configuration (`TypeSafe Jev` → `Haiku 5.5` / `GPT-6 Luna Pro` / `Qwen4-35B`), local/offline setups, and standalone CLI usage.
+See **[`docs/getting-started.md`](docs/getting-started.md)** for building from source, the recommended 2-tier cascade configuration (`TypeSafe Jev` → `Haiku 5.5` / `GPT-6 Luna Pro` / `Qwen4-35B`), local/offline setups, and standalone CLI usage.
 
 ## Benchmarks & Evaluation
 

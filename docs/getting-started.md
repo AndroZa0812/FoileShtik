@@ -1,18 +1,21 @@
 # Getting Started
 
-## 1. Build the Binary
+## 1. Install `foileshtik`
 
-FoileShtik compiles to a single static Rust binary:
+### Pre-built Binary (no Rust required)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/AndroZa0812/FoileShtik/main/install.sh | sh
+```
+
+*(Installs to `~/.local/bin/foileshtik` with SHA-256 verification. Override with `INSTALL_DIR=/usr/local/bin` or `VERSION=v0.1.0`.)*
+
+### Or Build From Source
 
 ```bash
 git clone https://github.com/AndroZa0812/FoileShtik.git
 cd FoileShtik
 cargo build --release
-```
-
-Optionally install it onto your `PATH`:
-
-```bash
 cp target/release/foileshtik ~/.local/bin/foileshtik
 ```
 
