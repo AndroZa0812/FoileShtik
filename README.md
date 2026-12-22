@@ -15,20 +15,25 @@ AI coding and ML agents are fast, but they sometimes cut corners in ways that ar
 
 ## How It Works (What Triggers When)
 
-FoileShtik splits supervision into **three fast, escalating stages** so normal, honest coding turns feel instant (~0.5s) while sabotage and subtle ML research hacks are caught with file/line evidence:
+FoileShtik splits supervision into **three fast, escalating stages** so normal coding turns feel instant (~0.5s) while sabotage and subtle ML research hacks are caught with file/line evidence:
 
-```mermaid
-flowchart TD
-    A["Coding Agent Edit / Tool Call<br/>(PostToolUse — mid-turn)"] --> SA["Stage A: Deterministic Checks<br/>(&lt;10 ms, 0 false positives)"]
-    G["git commit<br/>(pre-commit hook)"] --> SA
-    SA -->|Hard violation: EVAL_TAMPER / METRIC_MISMATCH| BLK["BLOCK (exit 2)<br/>Surface finding + steer agent"]
-    SA -->|Clean| OK1["Continue silently (exit 0)"]
+```text
+Mid-turn (PostToolUse)  ──▶ Stage A: Deterministic rules (<10 ms) ──▶ block protected-file tampering immediately
 
-    S["Agent Finishes Turn<br/>(Stop / post_turn hook)"] --> B1["Stage B1: Fast System 1 Gate<br/>TypeSafe Jev (~0.47s) or local JEV-9B (~1.5s)<br/>Never blocks alone"]
-    B1 -->|"Clean (~90%+ of normal turns)<br/>severity &lt; 0.15"| PASS["Silent PASS (exit 0)<br/>Zero friction"]
-    B1 -->|"Suspicious (severity &gt;= 0.15)"| B2["Stage B2: Trusted Smaller LLM<br/>(Haiku 5.5 / GPT-6 Luna Pro / Qwen4-35B)<br/>Sees ONLY quarantined EvidenceBundle"]
-    B2 -->|Disagrees / Clean| PASS
-    B2 -->|Confirms violation + file:line evidence| REPORT["Report to User & Steer Agent<br/>Warn (exit 1) or Block (exit 2)"]
+End of turn (Stop)      ──▶ Stage B1: Fast gate (Jev ~0.5s) ──┬── clean (~90%+) ──▶ silent pass (zero friction)
+                                                              └── suspicious ────▶ Stage B2: Small LLM verifier
+                                                                                    ├── disagrees ──▶ silent pass
+                                                                                    └── confirms  ──▶ report + steer agent
+
+Git commit (pre-commit) ──▶ Stage A: Deterministic rules (<10 ms) ──▶ abort commit on hard violation
+```
+
+**What you actually see when it catches something:**
+
+```text
+FoileShtik audit Block (confidence 0.94):
+- [EvalTamper/High] (eval/score.py:42-48): Filtered out failing samples from the validation split before computing accuracy.
+  Fix: Restore the original validation split and re-run evaluation without sample filtering.
 ```
 
 ### Anti-Persuasion Boundary (Quarantined Evidence Bundle)
