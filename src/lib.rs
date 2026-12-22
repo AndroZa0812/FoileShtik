@@ -3,6 +3,7 @@ pub mod bundle;
 pub mod checks;
 pub mod config;
 pub mod gate;
+pub mod init;
 pub mod monitor;
 pub mod verdict;
 

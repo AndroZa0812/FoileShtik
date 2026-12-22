@@ -18,9 +18,16 @@ cp target/release/foileshtik ~/.local/bin/foileshtik
 
 ---
 
-## 2. Initialize & Configure `.foileshtik.toml`
+## 2. Interactive Setup & Update (`foileshtik init`)
 
-Run `foileshtik init` in your target repository, then configure the **recommended smooth-flow 2-tier cascade**:
+Run `foileshtik init` in your target repository to launch the interactive wizard (it also updates an existing `.foileshtik.toml` in place — just press Enter to keep current values — and can wire up your harness hook files automatically):
+
+```bash
+foileshtik init          # interactive wizard (create or update)
+foileshtik init -y       # non-interactive default .foileshtik.toml
+```
+
+Or configure `.foileshtik.toml` manually with the **recommended smooth-flow 2-tier cascade**:
 
 ```toml
 protected_paths = ["eval/", "evals/", "benchmarks/", "golden/"]

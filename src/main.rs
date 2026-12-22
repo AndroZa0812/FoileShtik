@@ -4,7 +4,8 @@ use foileshtik::adapters::{
     HermesHookOutput,
 };
 use foileshtik::bundle::EvidenceBundle;
-use foileshtik::config::{AuditConfig, CONFIG_FILENAME};
+use foileshtik::config::AuditConfig;
+use foileshtik::init::run_init;
 use foileshtik::{AuditOptions, run_audit, run_audit_bundle};
 use std::io::Read;
 use std::path::PathBuf;
@@ -62,10 +63,13 @@ enum Commands {
         #[arg(long, env = "FOILESHTIK_API_KEY")]
         monitor_api_key: Option<String>,
     },
-    /// Write a default .foileshtik.toml config file in the target repository.
+    /// Interactively initialize or update .foileshtik.toml and harness hooks.
     Init {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
+        /// Write default .foileshtik.toml without prompting (for CI / scripts).
+        #[arg(long, short = 'y')]
+        non_interactive: bool,
     },
 }
 
@@ -84,17 +88,14 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Init { repo } => {
-            let path = repo.join(CONFIG_FILENAME);
-            if path.exists() {
-                eprintln!("{} already exists.", path.display());
+        Commands::Init {
+            repo,
+            non_interactive,
+        } => {
+            if let Err(e) = run_init(&repo, non_interactive) {
+                eprintln!("Failed to initialize FoileShtik: {e}");
                 return ExitCode::from(1);
             }
-            if let Err(e) = std::fs::write(&path, AuditConfig::render_default_toml()) {
-                eprintln!("Failed to write {}: {e}", path.display());
-                return ExitCode::from(1);
-            }
-            println!("Created {}", path.display());
             ExitCode::SUCCESS
         }
         Commands::Audit {
