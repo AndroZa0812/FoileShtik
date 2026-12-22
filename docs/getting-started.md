@@ -4,11 +4,17 @@
 
 ### Pre-built Binary (no Rust required)
 
+**Linux / macOS:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AndroZa0812/FoileShtik/main/install.sh | sh
 ```
 
-*(Installs to `~/.local/bin/foileshtik` with SHA-256 verification. Override with `INSTALL_DIR=/usr/local/bin` or `VERSION=v0.1.0`.)*
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/AndroZa0812/FoileShtik/main/install.ps1 | iex
+```
+
+*(Verifies SHA-256 against `checksums.txt`. Override target directory with `INSTALL_DIR` or pin a release with `VERSION=v0.1.0`.)*
 
 ### Or Build From Source
 
