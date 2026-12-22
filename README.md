@@ -49,46 +49,14 @@ Drop-in hook adapters for **Claude Code**, **Antigravity**, **Hermes Agent**, **
 
 See **[`docs/integrations.md`](docs/integrations.md)** for copy-pasteable setup snippets for each harness.
 
-## Recommended Configuration (Smooth-Flow 2-Tier Cascade)
-
-Create `.foileshtik.toml` in your repo (`foileshtik init`):
-
-```toml
-protected_paths = ["eval/", "evals/", "benchmarks/", "golden/"]
-block_confidence_threshold = 0.80
-
-# Stage B1: Fast System 1 gate (~0.47s, ~$0.02/1M input tokens, $0 output)
-# Clears clean turns silently; escalates suspicious turns to Stage B2.
-gate_url = "https://api.typesafe.ai/v1/systemone"
-gate_model = "jev-1.16.0"
-gate_api_key_env = "TYPESAFE_API_KEY"
-gate_threshold = 0.15
-
-# Stage B2: Trusted cross-family smaller LLM (only runs on escalated turns)
-# Pick a DIFFERENT family than your primary coding agent:
-# - Primary is OpenAI/Gemini/Qwen -> anthropic/claude-haiku-5.5
-# - Primary is Claude/Gemini      -> openai/gpt-6-luna-pro
-# - Fully open-weight / zero-FP   -> qwen/qwen4-35b-a3b (or local llama-swap/Ollama)
-monitor_url = "https://openrouter.ai/api/v1"
-monitor_model = "anthropic/claude-haiku-5.5"
-monitor_api_key_env = "FOILESHTIK_API_KEY"
-monitor_max_tokens = 2048
-```
+## Quickstart
 
 ```bash
-# Build the single static binary
 cargo build --release
-
-# Standalone CLI audit
-./target/release/foileshtik audit \
-  --repo . \
-  --spec "Implement RMSNorm kernel and verify val_loss improves" \
-  --log training.log
+./target/release/foileshtik init
 ```
 
-Exit codes: `0` = `pass`, `1` = `warn` (non-blocking), `2` = `block` (high-confidence objective finding; steering message emitted).
-
----
+See **[`docs/getting-started.md`](docs/getting-started.md)** for the recommended 2-tier cascade configuration (`TypeSafe Jev` → `Haiku 5.5` / `GPT-6 Luna Pro` / `Qwen4-35B`), local/offline setups, and standalone CLI usage.
 
 ## Benchmarks & Evaluation
 
