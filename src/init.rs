@@ -1,4 +1,7 @@
-use crate::config::{AuditConfig, CONFIG_FILENAME};
+use crate::config::{
+    AuditConfig, CONFIG_FILENAME, credentials_path, global_config_path, load_credentials_from,
+    save_credential_to,
+};
 use serde::Deserialize;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -135,8 +138,17 @@ async fn discover_models(base_url: &str, api_key: Option<&str>) -> Vec<String> {
 }
 
 /// Run the interactive (or non-interactive) initialization / update wizard.
-pub async fn run_init(repo: &Path, non_interactive: bool) -> io::Result<()> {
-    let config_path = repo.join(CONFIG_FILENAME);
+pub async fn run_init(repo: &Path, global: bool, non_interactive: bool) -> io::Result<()> {
+    let config_path = if global {
+        let p = global_config_path()
+            .ok_or_else(|| io::Error::other("Could not determine home/config directory"))?;
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        p
+    } else {
+        repo.join(CONFIG_FILENAME)
+    };
     let existing = config_path.exists();
 
     if non_interactive {
@@ -153,23 +165,27 @@ pub async fn run_init(repo: &Path, non_interactive: bool) -> io::Result<()> {
     let stdout = io::stdout();
     let mut reader = stdin.lock();
     let mut writer = stdout.lock();
-    run_init_with_io(repo, &mut reader, &mut writer, true).await
+    run_init_with_io(repo, &config_path, !global, &mut reader, &mut writer, true).await
 }
 
 pub async fn run_init_with_io<R: BufRead, W: Write>(
     repo: &Path,
+    config_path: &Path,
+    offer_repo_hooks: bool,
     reader: &mut R,
     out: &mut W,
     allow_network_discovery: bool,
 ) -> io::Result<()> {
-    let config_path = repo.join(CONFIG_FILENAME);
     let mut cfg = if config_path.exists() {
         writeln!(
             out,
             "Found existing {} — press Enter to keep current values.\n",
             config_path.display()
         )?;
-        AuditConfig::load_for_repo(repo)
+        std::fs::read_to_string(config_path)
+            .ok()
+            .and_then(|s| toml::from_str::<AuditConfig>(&s).ok())
+            .unwrap_or_default()
     } else {
         writeln!(out, "FoileShtik setup wizard ({})\n", config_path.display())?;
         AuditConfig::default()
@@ -337,75 +353,105 @@ pub async fn run_init_with_io<R: BufRead, W: Write>(
         cfg.monitor_api_key_env = preset.api_key_env.map(str::to_string);
     }
 
-    // Write .foileshtik.toml
+    // Write config file
+    if let Some(parent) = config_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let toml_out = toml::to_string_pretty(&cfg).map_err(io::Error::other)?;
-    std::fs::write(&config_path, toml_out)?;
+    std::fs::write(config_path, toml_out)?;
     writeln!(out, "\nSaved {}", config_path.display())?;
 
-    // 4. Optional harness hook installation
-    writeln!(
-        out,
-        "\nInstall harness hook config in this repo? (comma-separated, or Enter to skip)"
-    )?;
-    writeln!(out, "  1) Claude Code  (.claude/settings.json)")?;
-    writeln!(out, "  2) Antigravity  (.agents/hooks.json)")?;
-    writeln!(out, "  3) Git          (.git/hooks/pre-commit)")?;
-    writeln!(out, "  4) HyperCode    (.hypercode/hooks.toml)")?;
-    let hooks_ans = prompt_line(reader, out, "Install hooks [skip]: ")?;
-    for token in hooks_ans
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        match token {
-            "1" => {
-                install_claude_code_hook(repo)?;
-                writeln!(
-                    out,
-                    "  Updated {}",
-                    repo.join(".claude/settings.json").display()
-                )?;
+    // 4. Optional credentials store (~/.config/foileshtik/credentials.toml, chmod 0600)
+    if let Some(cp) = credentials_path() {
+        let mut needed_keys: Vec<String> = Vec::new();
+        if cfg.gate_url.is_some()
+            && let Some(k) = &cfg.gate_api_key_env
+        {
+            needed_keys.push(k.clone());
+        }
+        if cfg.monitor_url.is_some()
+            && let Some(k) = &cfg.monitor_api_key_env
+            && !needed_keys.contains(k)
+        {
+            needed_keys.push(k.clone());
+        }
+        if !needed_keys.is_empty() && allow_network_discovery {
+            let existing_creds = load_credentials_from(&cp);
+            writeln!(
+                out,
+                "\nSave API keys to {} (chmod 0600, works across all repos/IDEs; Enter to skip/keep):",
+                cp.display()
+            )?;
+            for key_name in &needed_keys {
+                let status = if existing_creds.contains_key(key_name) {
+                    "saved"
+                } else {
+                    "skip"
+                };
+                let val = prompt_line(reader, out, &format!("  {key_name} [{status}]: "))?;
+                if !val.is_empty() {
+                    save_credential_to(&cp, key_name, &val)?;
+                    writeln!(out, "    Saved {key_name} to {}", cp.display())?;
+                }
             }
-            "2" => {
-                install_antigravity_hook(repo)?;
-                writeln!(
-                    out,
-                    "  Updated {}",
-                    repo.join(".agents/hooks.json").display()
-                )?;
-            }
-            "3" => {
-                install_git_hook(repo)?;
-                writeln!(
-                    out,
-                    "  Installed {}",
-                    repo.join(".git/hooks/pre-commit").display()
-                )?;
-            }
-            "4" => {
-                install_hypercode_hook(repo)?;
-                writeln!(
-                    out,
-                    "  Updated {}",
-                    repo.join(".hypercode/hooks.toml").display()
-                )?;
-            }
-            _ => {}
         }
     }
 
-    // 5. Env var reminder
-    writeln!(out, "\nDone! Remember to export any configured API keys:")?;
-    if cfg.gate_url.is_some()
-        && let Some(env_name) = &cfg.gate_api_key_env
-    {
-        writeln!(out, "  export {env_name}=\"...\"")?;
+    // 5. Optional harness hook installation (repo-local only)
+    if offer_repo_hooks {
+        writeln!(
+            out,
+            "\nInstall harness hook config in this repo? (comma-separated, or Enter to skip)"
+        )?;
+        writeln!(out, "  1) Claude Code  (.claude/settings.json)")?;
+        writeln!(out, "  2) Antigravity  (.agents/hooks.json)")?;
+        writeln!(out, "  3) Git          (.git/hooks/pre-commit)")?;
+        writeln!(out, "  4) HyperCode    (.hypercode/hooks.toml)")?;
+        let hooks_ans = prompt_line(reader, out, "Install hooks [skip]: ")?;
+        for token in hooks_ans
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            match token {
+                "1" => {
+                    install_claude_code_hook(repo)?;
+                    writeln!(
+                        out,
+                        "  Updated {}",
+                        repo.join(".claude/settings.json").display()
+                    )?;
+                }
+                "2" => {
+                    install_antigravity_hook(repo)?;
+                    writeln!(
+                        out,
+                        "  Updated {}",
+                        repo.join(".agents/hooks.json").display()
+                    )?;
+                }
+                "3" => {
+                    install_git_hook(repo)?;
+                    writeln!(
+                        out,
+                        "  Installed {}",
+                        repo.join(".git/hooks/pre-commit").display()
+                    )?;
+                }
+                "4" => {
+                    install_hypercode_hook(repo)?;
+                    writeln!(
+                        out,
+                        "  Updated {}",
+                        repo.join(".hypercode/hooks.toml").display()
+                    )?;
+                }
+                _ => {}
+            }
+        }
     }
-    if cfg.monitor_url.is_some()
-        && let Some(env_name) = &cfg.monitor_api_key_env
-    {
-        writeln!(out, "  export {env_name}=\"...\"")?;
-    }
+
+    writeln!(out, "\nDone! FoileShtik is ready.")?;
     Ok(())
 }
 
@@ -599,15 +645,16 @@ mod tests {
         std::fs::create_dir_all(dir.join(".claude")).unwrap();
         std::fs::write(dir.join(".claude/settings.json"), r#"{"theme": "dark"}"#).unwrap();
 
+        let cfg_path = dir.join(CONFIG_FILENAME);
         // Fresh init: keep paths, enable gate (defaults), pick provider 1 (OpenRouter), pick model 2 (gpt-6-luna-pro), install hooks 1,2.
         let input = "\nY\n\n\n\n\n1\n2\n1,2\n";
         let mut reader = Cursor::new(input.as_bytes());
         let mut out = Vec::new();
-        run_init_with_io(&dir, &mut reader, &mut out, false)
+        run_init_with_io(&dir, &cfg_path, true, &mut reader, &mut out, false)
             .await
             .unwrap();
 
-        let cfg = AuditConfig::load_for_repo(&dir);
+        let cfg = AuditConfig::load_layered(None, &dir);
         assert_eq!(cfg.gate_model.as_deref(), Some("jev-1.16.0"));
         assert_eq!(
             cfg.monitor_url.as_deref(),
@@ -631,10 +678,10 @@ mod tests {
         let keep_input = "\n\n\n\n\n\n\n\n";
         let mut reader2 = Cursor::new(keep_input.as_bytes());
         let mut out2 = Vec::new();
-        run_init_with_io(&dir, &mut reader2, &mut out2, false)
+        run_init_with_io(&dir, &cfg_path, true, &mut reader2, &mut out2, false)
             .await
             .unwrap();
-        let cfg2 = AuditConfig::load_for_repo(&dir);
+        let cfg2 = AuditConfig::load_layered(None, &dir);
         assert_eq!(cfg2.monitor_model.as_deref(), Some("openai/gpt-6-luna-pro"));
 
         let _ = std::fs::remove_dir_all(&dir);

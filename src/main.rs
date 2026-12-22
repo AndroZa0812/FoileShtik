@@ -63,11 +63,14 @@ enum Commands {
         #[arg(long, env = "FOILESHTIK_API_KEY")]
         monitor_api_key: Option<String>,
     },
-    /// Interactively initialize or update .foileshtik.toml and harness hooks.
+    /// Interactively initialize or update .foileshtik.toml (or global config) and harness hooks.
     Init {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
-        /// Write default .foileshtik.toml without prompting (for CI / scripts).
+        /// Write defaults to ~/.config/foileshtik/config.toml instead of this repo.
+        #[arg(long)]
+        global: bool,
+        /// Write default config without prompting (for CI / scripts).
         #[arg(long, short = 'y')]
         non_interactive: bool,
     },
@@ -90,9 +93,10 @@ async fn main() -> ExitCode {
     match cli.command {
         Commands::Init {
             repo,
+            global,
             non_interactive,
         } => {
-            if let Err(e) = run_init(&repo, non_interactive).await {
+            if let Err(e) = run_init(&repo, global, non_interactive).await {
                 eprintln!("Failed to initialize FoileShtik: {e}");
                 return ExitCode::from(1);
             }

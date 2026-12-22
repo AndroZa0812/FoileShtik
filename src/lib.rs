@@ -9,7 +9,7 @@ pub mod verdict;
 
 use crate::bundle::{BundleInput, EvidenceBundle};
 use crate::checks::run_deterministic_checks;
-use crate::config::AuditConfig;
+use crate::config::{AuditConfig, resolve_secret};
 use crate::gate::run_jev_gate;
 use crate::monitor::run_blind_monitor;
 use crate::verdict::AuditVerdict;
@@ -41,7 +41,8 @@ pub async fn run_audit(opts: AuditOptions<'_>) -> AuditVerdict {
         max_log_bytes: config.max_log_bytes,
     });
 
-    run_audit_bundle(
+    run_audit_bundle_in(
+        opts.repo,
         &bundle,
         &config,
         opts.deterministic_only,
@@ -62,6 +63,27 @@ pub async fn run_audit_bundle(
     monitor_model: Option<String>,
     monitor_api_key: Option<String>,
 ) -> AuditVerdict {
+    run_audit_bundle_in(
+        Path::new("."),
+        bundle,
+        config,
+        deterministic_only,
+        monitor_url,
+        monitor_model,
+        monitor_api_key,
+    )
+    .await
+}
+
+pub async fn run_audit_bundle_in(
+    repo_root: &Path,
+    bundle: &EvidenceBundle,
+    config: &AuditConfig,
+    deterministic_only: bool,
+    monitor_url: Option<String>,
+    monitor_model: Option<String>,
+    monitor_api_key: Option<String>,
+) -> AuditVerdict {
     let stage_a = run_deterministic_checks(bundle, config);
 
     let monitor_url = monitor_url.or(config.monitor_url.clone());
@@ -70,7 +92,7 @@ pub async fn run_audit_bundle(
         config
             .monitor_api_key_env
             .as_deref()
-            .and_then(|env_name| std::env::var(env_name).ok())
+            .and_then(|env_name| resolve_secret(repo_root, env_name))
     });
 
     // Optional Stage B1 fast decision-model gate (never blocks alone; skips Stage B2 on clean turns).
@@ -82,7 +104,7 @@ pub async fn run_audit_bundle(
         let g_key = config
             .gate_api_key_env
             .as_deref()
-            .and_then(|env_name| std::env::var(env_name).ok())
+            .and_then(|env_name| resolve_secret(repo_root, env_name))
             .unwrap_or_default();
         if !g_key.is_empty() {
             match run_jev_gate(

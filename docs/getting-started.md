@@ -20,12 +20,20 @@ cp target/release/foileshtik ~/.local/bin/foileshtik
 
 ## 2. Interactive Setup & Update (`foileshtik init`)
 
-Run `foileshtik init` in your target repository to launch the interactive wizard (it also updates an existing `.foileshtik.toml` in place — just press Enter to keep current values — and can wire up your harness hook files automatically):
+Run `foileshtik init` to launch the interactive Provider → Model wizard (with live `/models` discovery for local servers). It can configure **global defaults** once across all repos (`~/.config/foileshtik/config.toml`) and save API keys securely in `~/.config/foileshtik/credentials.toml` (`chmod 0600`) so hooks work even in non-interactive IDE/GUI shells:
 
 ```bash
-foileshtik init          # interactive wizard (create or update)
-foileshtik init -y       # non-interactive default .foileshtik.toml
+foileshtik init --global  # set global defaults + save API keys once
+foileshtik init           # configure this repo (.foileshtik.toml) & install hooks
+foileshtik init -y        # non-interactive default .foileshtik.toml
 ```
+
+**Configuration & secret precedence (highest → lowest):**
+1. CLI flags (`--monitor-model`, etc.)
+2. Environment variables (`TYPESAFE_API_KEY`, `OPENROUTER_API_KEY`, `FOILESHTIK_*`)
+3. Repo local overrides (`.foileshtik.local.toml`, gitignored) & repo `.env`
+4. Repo shared config (`.foileshtik.toml`, committed)
+5. Global user config (`~/.config/foileshtik/config.toml`) & credentials (`~/.config/foileshtik/credentials.toml`, `0600`)
 
 Or configure `.foileshtik.toml` manually with the **recommended smooth-flow 2-tier cascade**:
 
