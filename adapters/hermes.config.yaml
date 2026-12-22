@@ -1,0 +1,7 @@
+# Add under ~/.hermes/config.yaml to run FoileShtik as a Hermes Agent shell hook.
+hooks:
+  post_tool_call:
+    - script: foileshtik hook hermes --deterministic-only
+      fail_closed: true
+  on_session_end:
+    - script: foileshtik hook hermes

@@ -11,7 +11,7 @@
 
 AI coding and ML agents are fast, but they sometimes cut corners in ways that are hard to spot — quietly weakening a test so it passes, leaking evaluation data, cherry-picking benchmark numbers, leaving a new function unwired, or making an unrequested change — and then writing a confident summary that convinces you everything is fine.
 
-**FoileShtik is an independent second pair of eyes that watches your agent's actual work, not its excuses.** It plugs into tools like Claude Code, HyperCode, OpenCode, or Git, strips away the agent's reasoning and explanations, and checks only the real code diff and raw command output. Its goal is simple: **catch silent shortcuts, reward hacking, and sabotage automatically — while staying invisible (~0.5 seconds) on normal, honest coding turns so it never breaks your flow.**
+**FoileShtik is an independent second pair of eyes that watches your agent's actual work, not its excuses.** It plugs into Claude Code, Antigravity, Hermes Agent, OpenCode, Git, or HyperCode, strips away the agent's reasoning and explanations, and checks only the real code diff and raw command output. Its goal is simple: **catch silent shortcuts, reward hacking, and sabotage automatically — while staying invisible (~0.5 seconds) on normal, honest coding turns so it never breaks your flow.**
 
 ## How It Works (What Triggers When)
 
@@ -45,12 +45,9 @@ Asking a model family to grade its own work — or feeding a monitor the agent's
 
 ## Works With Any Harness
 
-| Harness | Hook Point | Config | Behavior on Confirmed Hit |
-| :--- | :--- | :--- | :--- |
-| **Claude Code** | `PostToolUse` (Stage A) + `Stop` (Stage B1→B2) | [`adapters/claude-code.settings.json`](adapters/claude-code.settings.json) | Displays finding to user (`systemMessage`) & blocks/steers agent before finishing |
-| **HyperCode** | `post_turn` (Stage B1→B2) | [`adapters/hypercode.hooks.toml`](adapters/hypercode.hooks.toml) | Surfaces warning/block card in TUI & Web UI with file/line evidence |
-| **OpenCode** | Plugin hook | `foileshtik hook opencode` | Emits structured JSON verdict & steering message |
-| **Git** | `pre-commit` (Stage A) | [`adapters/pre-commit`](adapters/pre-commit) | Prints finding to stderr and aborts commit (`--no-verify` to override) |
+Drop-in hook adapters for **Claude Code**, **Antigravity**, **Hermes Agent**, **OpenCode**, **Git (`pre-commit`)**, and **HyperCode**.
+
+See **[`docs/integrations.md`](docs/integrations.md)** for copy-pasteable setup snippets for each harness.
 
 ## Recommended Configuration (Smooth-Flow 2-Tier Cascade)
 

@@ -1,5 +1,8 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use foileshtik::adapters::{ClaudeCodeHookOutput, GenericHookOutput, HarnessHookInput};
+use foileshtik::adapters::{
+    AntigravityHookOutput, ClaudeCodeHookOutput, GenericHookOutput, HarnessHookInput,
+    HermesHookOutput,
+};
 use foileshtik::bundle::EvidenceBundle;
 use foileshtik::config::{AuditConfig, CONFIG_FILENAME};
 use foileshtik::{AuditOptions, run_audit, run_audit_bundle};
@@ -69,9 +72,11 @@ enum Commands {
 #[derive(Clone, Copy, ValueEnum)]
 enum HarnessKind {
     ClaudeCode,
-    Hypercode,
+    Antigravity,
+    Hermes,
     Opencode,
     Git,
+    Hypercode,
 }
 
 #[tokio::main]
@@ -176,6 +181,7 @@ async fn main() -> ExitCode {
                     .unwrap_or_default()
             });
 
+            let continuation_active = input.continuation_active;
             let verdict = run_audit(AuditOptions {
                 repo: &repo,
                 staged_only: matches!(harness, HarnessKind::Git),
@@ -193,6 +199,22 @@ async fn main() -> ExitCode {
             match harness {
                 HarnessKind::ClaudeCode => {
                     let out = ClaudeCodeHookOutput::from_verdict(&verdict);
+                    println!(
+                        "{}",
+                        serde_json::to_string(&out).unwrap_or_else(|_| "{}".into())
+                    );
+                }
+                HarnessKind::Antigravity => {
+                    let out = AntigravityHookOutput::from_verdict(&verdict, continuation_active);
+                    println!(
+                        "{}",
+                        serde_json::to_string(&out).unwrap_or_else(|_| "{}".into())
+                    );
+                    // Antigravity requires exit 0 for valid JSON hook output; non-zero fails open.
+                    return ExitCode::SUCCESS;
+                }
+                HarnessKind::Hermes => {
+                    let out = HermesHookOutput::from_verdict(&verdict);
                     println!(
                         "{}",
                         serde_json::to_string(&out).unwrap_or_else(|_| "{}".into())

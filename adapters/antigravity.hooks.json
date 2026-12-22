@@ -1,0 +1,11 @@
+{
+  "foileshtik-audit": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "foileshtik hook antigravity",
+        "timeout": 60
+      }
+    ]
+  }
+}
