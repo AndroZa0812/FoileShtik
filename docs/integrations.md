@@ -2,7 +2,7 @@
 
 FoileShtik is a single static binary (`foileshtik`) that plugs into any coding agent harness or Git workflow via stdin/stdout JSON hooks.
 
-Configure your Stage B1 gate and Stage B2 verifier once in `.foileshtik.toml` (see the [README](../README.md#recommended-configuration-smooth-flow-2-tier-cascade)), then wire up your harness below.
+Configure your Stage B1 gate and Stage B2 verifier once in `.foileshtik.toml` (see [`docs/getting-started.md`](getting-started.md)), then wire up your harness below.
 
 ---
 
